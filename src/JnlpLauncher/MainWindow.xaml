@@ -1,0 +1,432 @@
+<Window x:Class="JnlpLauncher.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="600" Height="730" MinWidth="520" MinHeight="660"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowFill}"
+        Foreground="{DynamicResource TextPrimary}"
+        FontFamily="{StaticResource UiFont}"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Ideal"
+        AllowDrop="True"
+        PreviewDragEnter="Window_DragOver" PreviewDragOver="Window_DragOver"
+        PreviewDragLeave="Window_DragLeave" PreviewDrop="Window_Drop"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <!-- Alle sichtbaren Texte werden im Code aus UiText (DE/EN/FR) gesetzt. -->
+    <Grid>
+        <!-- ======================= Hauptansicht ======================= -->
+        <Grid x:Name="MainRoot" Margin="26,22,26,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Kopf -->
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource PrimaryFill}" Margin="0,0,12,0">
+                    <Path Data="{StaticResource IconPrinter}" Style="{StaticResource Icon}" Width="20" Height="20" StrokeThickness="2"
+                          Stroke="{DynamicResource OnPrimary}"/>
+                </Border>
+                <TextBlock x:Name="TxtAppName" Grid.Column="1" Style="{StaticResource TitleText}" VerticalAlignment="Center"
+                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnUpdate" Style="{StaticResource PillButton}" Visibility="Collapsed" Margin="0,0,10,0" Click="BtnUpdate_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource IconDownload}" Style="{StaticResource Icon}" Width="14" Height="14" StrokeThickness="2.2" Margin="0,0,6,0"/>
+                            <TextBlock x:Name="TxtUpdate" TextWrapping="NoWrap"/>
+                        </StackPanel>
+                    </Button>
+                    <Border x:Name="LangGroup" Background="{DynamicResource CardFill}" BorderBrush="{DynamicResource CardStroke}"
+                            BorderThickness="1" CornerRadius="14" Padding="3">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="LangDe" Style="{StaticResource FlagButton}" GroupName="lang" Tag="de" Checked="Lang_Checked"
+                                         Content="{StaticResource FlagDe}"/>
+                            <RadioButton x:Name="LangEn" Style="{StaticResource FlagButton}" GroupName="lang" Tag="en" Checked="Lang_Checked"
+                                         Content="{StaticResource FlagGb}" Margin="2,0"/>
+                            <RadioButton x:Name="LangFr" Style="{StaticResource FlagButton}" GroupName="lang" Tag="fr" Checked="Lang_Checked"
+                                         Content="{StaticResource FlagFr}"/>
+                        </StackPanel>
+                    </Border>
+                    <Button x:Name="BtnSettings" Style="{StaticResource SurfaceIconButton}" Margin="10,0,0,0" Click="BtnSettings_Click">
+                        <Path Data="{StaticResource IconSliders}" Style="{StaticResource Icon}" Width="19" Height="19" StrokeThickness="1.9"/>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Grosse Ueberschrift: Schritt + Aussage -->
+            <StackPanel Grid.Row="1" Margin="2,30,0,22">
+                <TextBlock x:Name="TxtEyebrow" Style="{StaticResource EyebrowText}"/>
+                <TextBlock x:Name="TxtHeadline" Style="{StaticResource HeroText}" Margin="0,8,0,0"/>
+            </StackPanel>
+
+            <!-- Inhalt: Ablagebereich ODER Dateikarte -->
+            <Grid Grid.Row="2">
+                <!-- Ablagebereich -->
+                <Border x:Name="DropCard" Style="{StaticResource Card}" Padding="10">
+                    <Grid>
+                        <Border x:Name="DropHighlight" CornerRadius="16" Background="{DynamicResource AccentSubtle}" Visibility="Collapsed"/>
+                        <Rectangle x:Name="DropOutline" RadiusX="16" RadiusY="16" StrokeThickness="1.5"
+                                   StrokeDashArray="5 4" Stroke="{DynamicResource DropStroke}"/>
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="36,20">
+                            <Border Width="68" Height="68" CornerRadius="22" Background="{DynamicResource AccentSubtle}"
+                                    BorderBrush="{DynamicResource AccentStroke}" BorderThickness="1" HorizontalAlignment="Center">
+                                <Path x:Name="DropIcon" Data="{StaticResource IconUpload}" Style="{StaticResource Icon}" Width="28" Height="28"
+                                      StrokeThickness="2" Stroke="{DynamicResource AccentText}"/>
+                            </Border>
+                            <TextBlock x:Name="TxtDropTitle" Style="{StaticResource SubtitleText}" FontSize="18" FontWeight="ExtraBold"
+                                       Margin="0,18,0,6" TextAlignment="Center"/>
+                            <TextBlock x:Name="TxtDropSubtitle" Style="{StaticResource CaptionText}" FontSize="13" TextAlignment="Center" MaxWidth="340"/>
+                            <Grid Margin="0,18,0,14" Width="220">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition/>
+                                </Grid.ColumnDefinitions>
+                                <Border Height="1" Background="{DynamicResource DividerStroke}"/>
+                                <TextBlock x:Name="TxtDropOr" Grid.Column="1" Style="{StaticResource CaptionText}" Margin="10,0"/>
+                                <Border Grid.Column="2" Height="1" Background="{DynamicResource DividerStroke}"/>
+                            </Grid>
+                            <Button x:Name="BtnChoose" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Center" Click="BtnChoose_Click">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="{StaticResource IconFolder}" Style="{StaticResource Icon}" Width="16" Height="16" Margin="0,0,8,0"/>
+                                    <TextBlock x:Name="TxtChoose" TextWrapping="NoWrap"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Dateikarte -->
+                <Border x:Name="FileCard" Style="{StaticResource Card}" Padding="0" Visibility="Collapsed" VerticalAlignment="Top">
+                    <StackPanel>
+                        <Grid Margin="20,20,20,18">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="46" Height="56" CornerRadius="8" Background="{DynamicResource AccentSubtle}"
+                                    BorderBrush="{DynamicResource AccentStroke}" BorderThickness="1" Margin="0,0,14,0">
+                                <TextBlock x:Name="TxtFileExt" FontSize="9.5" FontWeight="ExtraBold" Foreground="{DynamicResource AccentText}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,7" TextWrapping="NoWrap"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtFileName" Style="{StaticResource BodyText}" FontSize="15.5" FontWeight="Bold"
+                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock x:Name="TxtFileFolder" Style="{StaticResource CaptionText}" Margin="0,3,0,0"
+                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            <Border x:Name="StatusCircle" Grid.Column="2" Width="34" Height="34" CornerRadius="17" Margin="12,0,0,0"
+                                    Background="{DynamicResource SuccessFill}">
+                                <Path x:Name="StatusIcon" Data="{StaticResource IconCheck}" Style="{StaticResource Icon}" Width="16" Height="16"
+                                      StrokeThickness="3" Stroke="{DynamicResource OnStatus}"/>
+                            </Border>
+                        </Grid>
+
+                        <!-- Eckdaten in drei Spalten -->
+                        <Border BorderBrush="{DynamicResource DividerStroke}" BorderThickness="0,1,0,0">
+                            <Grid x:Name="FileDetails">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="1.35*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border BorderBrush="{DynamicResource DividerStroke}" BorderThickness="0,0,1,0" Padding="20,14,14,14">
+                                    <StackPanel>
+                                        <TextBlock x:Name="LblTitle" Style="{StaticResource LabelText}"/>
+                                        <TextBlock x:Name="ValTitle" Style="{StaticResource BodyText}" FontSize="13.5" FontWeight="Bold" LineHeight="19" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="1" BorderBrush="{DynamicResource DividerStroke}" BorderThickness="0,0,1,0" Padding="16,14,14,14">
+                                    <StackPanel>
+                                        <TextBlock x:Name="LblVendor" Style="{StaticResource LabelText}"/>
+                                        <TextBlock x:Name="ValVendor" Style="{StaticResource BodyText}" FontSize="13.5" FontWeight="Bold" LineHeight="19" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Padding="16,14,20,14">
+                                    <StackPanel>
+                                        <TextBlock x:Name="LblServer" Style="{StaticResource LabelText}"/>
+                                        <TextBlock x:Name="ValServer" Style="{StaticResource BodyText}" FontSize="13.5" FontWeight="Bold" LineHeight="19" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Gruenes Band bei gepruefter Datei -->
+                        <Border x:Name="TrustedBand" Background="{DynamicResource SuccessSubtle}" CornerRadius="0,0,23,23" Padding="20,12">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource IconShield}" Style="{StaticResource Icon}" Width="16" Height="16" StrokeThickness="2"
+                                      Stroke="{DynamicResource SuccessText}" Margin="0,0,10,0"/>
+                                <TextBlock x:Name="TxtTrustedBand" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource SuccessText}"
+                                           VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Rotes Band bei blockierter Datei -->
+                        <Border x:Name="BlockedBar" Background="{DynamicResource DangerSubtle}" CornerRadius="0,0,23,23" Padding="20,14" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Data="{StaticResource IconBlock}" Style="{StaticResource Icon}" Width="18" Height="18" StrokeThickness="2"
+                                      Stroke="{DynamicResource DangerText}" VerticalAlignment="Top" Margin="0,1,12,0"/>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock x:Name="TxtBlockedMessage" Style="{StaticResource BodyText}" FontSize="13.5" LineHeight="20"/>
+                                    <TextBlock x:Name="TxtBlockedFooter" Style="{StaticResource CaptionText}" Margin="0,6,0,0"/>
+                                    <Button x:Name="BtnBlockedAddServer" Style="{StaticResource LinkButton}" Margin="-6,4,0,-4" Click="BtnEditServers_Click">
+                                        <TextBlock x:Name="TxtBlockedAddServer" TextWrapping="Wrap"/>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Ziehen ueber die Dateikarte -->
+                <Border x:Name="DragOverlay" CornerRadius="24" Background="{DynamicResource AccentSubtle}" BorderThickness="2"
+                        BorderBrush="{DynamicResource AccentFill}" Visibility="Collapsed" IsHitTestVisible="False">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Path Data="{StaticResource IconUpload}" Style="{StaticResource Icon}" Width="34" Height="34" StrokeThickness="2"
+                              Stroke="{DynamicResource AccentText}"/>
+                        <TextBlock x:Name="TxtDragOverlay" Style="{StaticResource SubtitleText}" Foreground="{DynamicResource AccentText}" Margin="0,12,0,0"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Aktionen -->
+            <Grid Grid.Row="3" Margin="0,18,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="BtnOtherFile" Style="{StaticResource LargeSecondaryButton}" Margin="0,0,10,0" Visibility="Collapsed" Click="BtnChoose_Click">
+                    <TextBlock x:Name="TxtOtherFile" TextWrapping="NoWrap"/>
+                </Button>
+                <Button x:Name="BtnLaunch" Grid.Column="1" Style="{StaticResource HeroButton}" IsEnabled="False" Click="BtnLaunch_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="TxtLaunch" TextWrapping="NoWrap" VerticalAlignment="Center"/>
+                        <Grid Width="18" Height="18" Margin="12,0,0,0">
+                            <Path x:Name="LaunchIcon" Data="{StaticResource IconArrowRight}" Style="{StaticResource Icon}" Width="18" Height="18"
+                                  StrokeThickness="2.2"/>
+                            <Path x:Name="LaunchSpinner" Data="{StaticResource IconSpinner}" Style="{StaticResource Icon}"
+                                  Width="18" Height="18" Stretch="None" StrokeThickness="2.2" Visibility="Collapsed"
+                                  RenderTransformOrigin="0.5,0.5">
+                                <Path.RenderTransform>
+                                    <RotateTransform x:Name="SpinnerRotation"/>
+                                </Path.RenderTransform>
+                            </Path>
+                        </Grid>
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <!-- Statuszeile -->
+            <Grid Grid.Row="4" Margin="4,14,4,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Ellipse x:Name="StatusDot" Width="8" Height="8" Fill="{DynamicResource TextTertiary}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TxtStatus" Grid.Column="1" Style="{StaticResource CaptionText}" FontSize="12" TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TxtVersion" Grid.Column="2" Style="{StaticResource CaptionText}" FontSize="12" Foreground="{DynamicResource TextTertiary}"
+                           TextWrapping="NoWrap" Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </Grid>
+        </Grid>
+
+        <!-- ======================= Ueberlagerungen ======================= -->
+        <Grid x:Name="Scrim" Background="{DynamicResource Scrim}" Visibility="Collapsed">
+
+            <!-- Ersteinrichtung / ERP-Server -->
+            <Border x:Name="SetupSheet" Style="{StaticResource Card}" Background="{DynamicResource FlyoutFill}" Padding="26"
+                    MaxWidth="540" Margin="22" VerticalAlignment="Center" Visibility="Collapsed">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*" MinHeight="90"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSubtle}" Margin="0,0,12,0">
+                            <Path Data="{StaticResource IconServer}" Style="{StaticResource Icon}" Stroke="{DynamicResource AccentText}"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtSetupTitle" Style="{StaticResource SubtitleText}" FontSize="19" FontWeight="ExtraBold"/>
+                            <TextBlock x:Name="TxtSetupSubtitle" Style="{StaticResource CaptionText}"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock x:Name="TxtSetupIntro" Grid.Row="1" Style="{StaticResource BodyText}" Margin="0,16,0,12"/>
+                    <Border Grid.Row="2" Background="{DynamicResource WarningSubtle}" CornerRadius="12" Padding="14,12" Margin="0,0,0,14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition/>
+                            </Grid.ColumnDefinitions>
+                            <Path Data="{StaticResource IconWarning}" Style="{StaticResource Icon}" Width="16" Height="16"
+                                  Stroke="{DynamicResource WarningText}" VerticalAlignment="Top" Margin="0,2,10,0"/>
+                            <TextBlock x:Name="TxtSetupWarning" Grid.Column="1" Style="{StaticResource CaptionText}" FontSize="13"
+                                       Foreground="{DynamicResource TextPrimary}"/>
+                        </Grid>
+                    </Border>
+                    <Button x:Name="BtnSetupLoadFile" Grid.Row="3" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left"
+                            Margin="0,0,0,10" Click="BtnSetupLoadFile_Click">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource IconFolder}" Style="{StaticResource Icon}" Width="16" Height="16" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="TxtSetupLoadFile" TextWrapping="NoWrap"/>
+                        </StackPanel>
+                    </Button>
+                    <Grid Grid.Row="4">
+                        <TextBox x:Name="TxtSetupInput" Style="{StaticResource InputBox}" AcceptsReturn="True" MinHeight="96"
+                                 TextWrapping="NoWrap" VerticalContentAlignment="Top" TextChanged="TxtSetupInput_TextChanged"/>
+                        <TextBlock x:Name="TxtSetupPlaceholder" Style="{StaticResource CaptionText}" FontSize="14"
+                                   Foreground="{DynamicResource TextTertiary}"
+                                   Margin="13,10,0,0" IsHitTestVisible="False"/>
+                    </Grid>
+                    <Grid Grid.Row="5" Margin="0,10,0,0" MinHeight="22">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                        <Path x:Name="SetupPreviewIcon" Style="{StaticResource Icon}" Width="14" Height="14" StrokeThickness="2.2"
+                              VerticalAlignment="Top" Margin="0,3,8,0" Visibility="Collapsed"/>
+                        <TextBlock x:Name="TxtSetupPreview" Grid.Column="1" Style="{StaticResource CaptionText}" FontSize="13"/>
+                    </Grid>
+                    <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                        <Button x:Name="BtnSetupCancel" Style="{StaticResource SecondaryButton}" MinWidth="96" Margin="0,0,8,0" Click="BtnSetupCancel_Click">
+                            <TextBlock x:Name="TxtSetupCancel" TextWrapping="NoWrap"/>
+                        </Button>
+                        <Button x:Name="BtnSetupSave" Style="{StaticResource PrimaryButton}" MinWidth="96" Click="BtnSetupSave_Click">
+                            <TextBlock x:Name="TxtSetupSave" TextWrapping="NoWrap"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Einstellungen -->
+            <Border x:Name="SettingsSheet" Style="{StaticResource Card}" Background="{DynamicResource FlyoutFill}" Padding="0"
+                    MaxWidth="540" Margin="22" Visibility="Collapsed">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid Margin="26,20,16,4">
+                        <TextBlock x:Name="TxtSettingsTitle" Style="{StaticResource SubtitleText}" FontSize="19" FontWeight="ExtraBold" VerticalAlignment="Center"/>
+                        <Button x:Name="BtnSettingsClose" Style="{StaticResource SubtleButton}" HorizontalAlignment="Right" Click="CloseSheets_Click">
+                            <Path Data="{StaticResource IconClose}" Style="{StaticResource Icon}" Width="14" Height="14"/>
+                        </Button>
+                    </Grid>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="26,0,26,26" Focusable="False">
+                        <StackPanel>
+                            <!-- ERP-Server -->
+                            <TextBlock x:Name="TxtSecServers" Style="{StaticResource SectionText}" Margin="4,4,0,8"/>
+                            <Border Style="{StaticResource Panel}">
+                                <StackPanel>
+                                    <TextBlock x:Name="TxtServersList" Style="{StaticResource BodyText}" FontSize="13"/>
+                                    <TextBlock x:Name="TxtServersManaged" Style="{StaticResource CaptionText}" Margin="0,6,0,0" Visibility="Collapsed"/>
+                                    <Button x:Name="BtnEditServers" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Left" Margin="0,12,0,0" Click="BtnEditServers_Click">
+                                        <TextBlock x:Name="TxtEditServers" TextWrapping="NoWrap"/>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Programm -->
+                            <TextBlock x:Name="TxtSecApp" Style="{StaticResource SectionText}"/>
+                            <Border Style="{StaticResource Panel}">
+                                <Grid>
+                                    <TextBlock x:Name="TxtAppVersion" Style="{StaticResource BodyText}" VerticalAlignment="Center"/>
+                                    <Button x:Name="BtnOpenLogs" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Click="BtnOpenLogs_Click">
+                                        <TextBlock x:Name="TxtOpenLogs" TextWrapping="NoWrap"/>
+                                    </Button>
+                                </Grid>
+                            </Border>
+
+                            <!-- Komponenten -->
+                            <TextBlock x:Name="TxtSecComponents" Style="{StaticResource SectionText}"/>
+                            <Border Style="{StaticResource Panel}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto" MinWidth="80"/>
+                                            <ColumnDefinition Width="Auto" MinWidth="80"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock x:Name="TxtInstalledHdr" Grid.Column="1" Style="{StaticResource CaptionText}" Margin="12,0,0,6"/>
+                                        <TextBlock x:Name="TxtLatestHdr" Grid.Column="2" Style="{StaticResource CaptionText}" Margin="12,0,0,6"/>
+                                        <TextBlock x:Name="TxtCompJava" Grid.Row="1" Style="{StaticResource BodyText}"/>
+                                        <TextBlock x:Name="TxtJdkInstalled" Grid.Row="1" Grid.Column="1" Style="{StaticResource BodyText}" Margin="12,0,0,0" TextWrapping="NoWrap"/>
+                                        <TextBlock x:Name="TxtJdkLatest" Grid.Row="1" Grid.Column="2" Style="{StaticResource BodyText}" Margin="12,0,0,0" TextWrapping="NoWrap"/>
+                                        <TextBlock x:Name="TxtJdkStatus" Grid.Row="2" Grid.ColumnSpan="3" Style="{StaticResource CaptionText}" Margin="0,2,0,10"/>
+                                        <TextBlock x:Name="TxtCompIcedTea" Grid.Row="3" Style="{StaticResource BodyText}"/>
+                                        <TextBlock x:Name="TxtItwInstalled" Grid.Row="3" Grid.Column="1" Style="{StaticResource BodyText}" Margin="12,0,0,0" TextWrapping="NoWrap"/>
+                                        <TextBlock x:Name="TxtItwLatest" Grid.Row="3" Grid.Column="2" Style="{StaticResource BodyText}" Margin="12,0,0,0" TextWrapping="NoWrap"/>
+                                        <TextBlock x:Name="TxtItwStatus" Grid.Row="4" Grid.ColumnSpan="3" Style="{StaticResource CaptionText}" Margin="0,2,0,0"/>
+                                    </Grid>
+                                    <TextBlock x:Name="TxtComponentsHint" Style="{StaticResource CaptionText}" Margin="0,12,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Lizenzen -->
+                            <TextBlock x:Name="TxtSecLicenses" Style="{StaticResource SectionText}"/>
+                            <StackPanel x:Name="LicensesPanel" Margin="-6,0,0,0"/>
+
+                            <!-- Haftungsausschluss -->
+                            <TextBlock x:Name="TxtSecDisclaimer" Style="{StaticResource SectionText}"/>
+                            <TextBlock x:Name="TxtDisclaimer" Style="{StaticResource CaptionText}" FontSize="13" LineHeight="19"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- Meldung / Rueckfrage -->
+            <Border x:Name="MessageSheet" Style="{StaticResource Card}" Background="{DynamicResource FlyoutFill}" Padding="26"
+                    MaxWidth="480" Margin="20" VerticalAlignment="Center" Visibility="Collapsed">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <Path x:Name="MsgIcon" Style="{StaticResource Icon}" Width="22" Height="22" Margin="0,0,12,0"/>
+                        <TextBlock x:Name="TxtMsgTitle" Style="{StaticResource SubtitleText}" FontSize="19" FontWeight="ExtraBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock x:Name="TxtMsgBody" Style="{StaticResource BodyText}"/>
+                    <StackPanel x:Name="MsgDetailsPanel" Margin="0,14,0,0" Visibility="Collapsed">
+                        <TextBox x:Name="TxtMsgDetails" Style="{StaticResource InputBox}" IsReadOnly="True" FontSize="12"
+                                 TextWrapping="Wrap" MaxHeight="120" Foreground="{DynamicResource TextSecondary}"/>
+                        <Button x:Name="BtnMsgCopy" Style="{StaticResource LinkButton}" Margin="-6,4,0,0" Click="BtnMsgCopy_Click">
+                            <TextBlock x:Name="TxtMsgCopy" TextWrapping="NoWrap"/>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+                        <Button x:Name="BtnMsgSecondary" Style="{StaticResource SecondaryButton}" MinWidth="96" Margin="0,0,8,0"
+                                Visibility="Collapsed" Click="BtnMsgSecondary_Click">
+                            <TextBlock x:Name="TxtMsgSecondary" TextWrapping="NoWrap"/>
+                        </Button>
+                        <Button x:Name="BtnMsgPrimary" Style="{StaticResource PrimaryButton}" MinWidth="96" Click="BtnMsgPrimary_Click">
+                            <TextBlock x:Name="TxtMsgPrimary" TextWrapping="NoWrap"/>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

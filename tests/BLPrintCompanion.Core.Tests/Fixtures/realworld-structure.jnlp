@@ -1,0 +1,64 @@
+<jnlp spec="1.0+" codebase="https://erp-test.example.com:/app/lib/">
+    <!--
+      Neutralisierter Nachbau einer echten BL-Datei: gleiche Struktur, Eigenheiten
+      (Doppelpunkt ohne Port in codebase, relative jars, auskommentierte Eintraege),
+      aber erfundene Server, Namen und Werte.
+    -->
+    <information>
+        <title>Example Print</title>
+        <vendor>Example</vendor>
+        <description>Example Print</description>
+        <icon href="images/app64.png"  kind="default" />
+        <!-- <homepage href="/Print.jsp/> -->
+        <description kind="short">Example Print</description>
+    </information>
+    <offline-allowed/>
+    <security>
+        <all-permissions/>
+    </security>
+    <resources>
+        <j2se version="1.6+" initial-heap-size="300M"  />
+        <!-- <jar href="PrintClient-old.jar"  main="true"/> -->
+        <jar href="PrintClient.jar"  main="true"/>
+        <jar href="gson-2.3.jar"/>
+        <jar href="java-websocket-1.3.0.jar"/>
+        <jar href="fonts-a.jar"/>
+        <jar href="fonts-b.jar"/>
+        <jar href="com.lowagie.text-2.1.7.jar"/>
+        <jar href="jasperreports-fonts-6.1.0.jar"/>
+        <jar href="commons-logging.jar"/>
+        <jar href="commons-digester-2.1.jar"/>
+        <jar href="commons-collections-3.2.1.jar"/>
+        <jar href="iText-2.1.7.jar"/>
+        <jar href="lib-01.jar"/>
+        <jar href="lib-02.jar"/>
+        <jar href="lib-03.jar"/>
+        <jar href="swinglayout.jar"/>
+        <jar href="lib-04.jar"/>
+        <jar href="lib-05.jar"/>
+        <jar href="jboss-serialization.jar"/>
+        <jar href="servlet-api.jar"/>
+        <jar href="lib-06.jar"/>
+        <jar href="balloontip.jar"/>
+        <!-- new jars -->
+        <jar href="lib-07.jar"/>
+        <!--  <jar href="libjar"/> -->
+        <jar href="jasperreports-6.1.0.jar"/>
+        <jar href="lib-08.jar"/>
+        <jar href="lib-09.jar"/>
+        <jar href="lib-10.jar"/>
+        <jar href="lib-11.jar"/>
+        <!--
+        <jar href="lib-old-1.jar"/>
+        <jar href="lib-old-2.jar"/>
+        -->
+        <property name="jnlp.packEnabled"  value="true"/>
+        <property name="jnlp.user" value="REDACTED" />
+        <property name="jnlp.token" value="REDACTED" />
+        <property name="jnlp.ip" value="REDACTED" />
+        <property name="jnlp.port" value="REDACTED" />
+        <property name="jnlp.httpProtocol" value="https" />
+        <property name="jnlp.wsprotocol" value="wss" />
+    </resources>
+    <application-desc main-class="example.client.Print"/>
+</jnlp>

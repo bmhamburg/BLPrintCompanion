@@ -1,0 +1,19 @@
+{
+  // BL Print Companion - Firmen-Einstellungen
+  //
+  // Kopieren nach:  engine_room\settings.local.json  (neben BLPrintCompanion.exe)
+  // Diese Datei gehoert NICHT ins Repository. Sie bleibt bei Updates erhalten.
+  //
+  // Nur JNLP-Dateien, deren SAEMTLICHE Adressen (codebase, jar, extension, ...)
+  // per https:// auf einem dieser Hosts liegen, werden gestartet.
+  // Ein Eintrag gilt auch fuer Subdomains: "example.com" erlaubt "erp.example.com".
+  // Am engsten ist es, die genauen Server einzutragen:
+  "trustedHosts": [
+    "erp.example.com",
+    "erp-test.example.com"
+  ]
+
+  // Optional, ueberschreibt die Werte aus settings.json:
+  // "allowHttp": false,
+  // "updateRepository": "owner/name"
+}

@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>JnlpLauncher</RootNamespace>
+    <AssemblyName>BLPrintCompanion</AssemblyName>
+    <!-- Erlaubt das Kompilieren (nicht Ausfuehren) auch auf Linux/macOS, z.B. in CI -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+
+    <!-- Wird von build.ps1 bzw. dem Release-Workflow per -p:Version=JJJJ.M.T.N ueberschrieben;
+         0.0.0 kennzeichnet Entwickler-Builds (Anzeige "dev") -->
+    <Version>0.0.0</Version>
+    <Company>BL Print Companion</Company>
+    <Product>BL Print Companion</Product>
+    <Description>Portable Bill of Lading JNLP Launcher</Description>
+
+    <ApplicationIcon>ship.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- Self-contained single-file OHNE Trimming (WPF-inkompatibel) -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <!-- Reproduzierbarere Builds, keine lokalen Pfade in der EXE -->
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="ship.ico" />
+    <!-- Schrift Plus Jakarta Sans (SIL Open Font License 1.1), in die EXE eingebettet -->
+    <Resource Include="Fonts\*.ttf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BLPrintCompanion.Core\BLPrintCompanion.Core.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BLPrintCompanion.Core/BLPrintCompanion.Core.csproj" />
+    <Project Path="src/JnlpLauncher/JnlpLauncher.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BLPrintCompanion.Core.Tests/BLPrintCompanion.Core.Tests.csproj" />
+  </Folder>
+</Solution>

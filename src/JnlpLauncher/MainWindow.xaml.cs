@@ -1,0 +1,1121 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+using BLPrintCompanion.Core;
+using BLPrintCompanion.Core.Updates;
+using Microsoft.Win32;
+
+namespace JnlpLauncher
+{
+    public partial class MainWindow : Window
+    {
+        private const string ProductName = "BL Print Companion";
+
+        // Version = JJJJ.M.T.Build (gesetzt von build.ps1 bzw. dem Release-Workflow)
+        private static readonly Version CurrentVersion = typeof(MainWindow).Assembly.GetName().Version ?? new Version(0, 0);
+        private static readonly string AppVersion = FormatVersion(CurrentVersion);
+
+        // Erst NACH AppVersion initialisieren: statische Felder werden in Deklarationsreihenfolge belegt
+        private static readonly HttpClient Http = CreateHttpClient(new HttpClientHandler(), TimeSpan.FromSeconds(15));
+        private static readonly HttpClient DownloadHttp = CreateHttpClient(new HttpClientHandler(), TimeSpan.FromMinutes(30));
+        private static readonly HttpClient JarHttp = CreateHttpClient(PublisherTrust.CreateHandler(), TimeSpan.FromMinutes(3));
+
+        /// <summary>So lange wird nach dem Start auf eine sofortige Fehlermeldung gewartet.</summary>
+        private static readonly TimeSpan StartupGrace = TimeSpan.FromSeconds(8);
+        private const int MaxCapturedOutput = 64 * 1024;
+        private const int MaxLoggedLines = 400;
+
+        private static readonly string[] ServerFileExtensions = { ".txt", ".json", ".blserver" };
+        private static string UserServerFile => System.IO.Path.Combine(App.DataDir, CompanionSettings.LocalFileName);
+        private static string PreferencesFile => System.IO.Path.Combine(App.DataDir, UserPreferences.FileName);
+
+        private readonly FileLogger _log = App.Log;
+        private readonly IcedTeaRuntime _runtime;
+        private readonly string? _initialFile;
+
+        private string _lang;
+        private CompanionSettings? _settings;
+        private JnlpCheckResult? _checked;
+        private string? _selectedPath;
+        private bool _runtimeReady;
+        private bool _busy;               // Start wird vorbereitet oder Update laeuft
+        private int _runningApps;         // laufende Druckanwendungen
+        private string? _fileAwaitingSetup;
+        private UpdateCheckResult? _update;
+        private bool _versionsLoaded;
+
+        // Statuszeile (fuer Sprachwechsel neu aufbauen)
+        private Func<string>? _statusText;
+        private StatusKind _statusKind;
+
+        // Meldungsfenster
+        private Action? _msgPrimaryAction, _msgSecondaryAction;
+
+        private enum StatusKind { Neutral, Busy, Success, Warning, Error }
+        private enum MessageKind { Info, Warning, Error }
+
+        public MainWindow(string? initialFile = null)
+        {
+            InitializeComponent();
+            _initialFile = initialFile;
+            _runtime = new IcedTeaRuntime(System.IO.Path.Combine(App.AppDir, "engine_room", "runtime"), App.DataDir);
+
+            _log.Info($"=== {ProductName} v{AppVersion} started ===");
+            _log.Info($"AppDir: {App.AppDir} | DataDir: {App.DataDir}");
+
+            Title = ProductName;
+            TxtAppName.Text = ProductName;
+            TxtVersion.Text = "v" + AppVersion;
+            // Sprachnamen stehen immer in der eigenen Sprache (wie in Windows)
+            SetAccessibleName(LangDe, "Deutsch");
+            SetAccessibleName(LangEn, "English");
+            SetAccessibleName(LangFr, "Français");
+
+            _lang = UserPreferences.Load(PreferencesFile).Language ?? UiText.DefaultLanguage(System.Globalization.CultureInfo.CurrentUICulture);
+            App.Language = _lang;
+            (_lang switch { "de" => LangDe, "fr" => LangFr, _ => LangEn }).IsChecked = true;
+
+            SourceInitialized += (_, _) => Theme.ApplyTitleBar(this);
+            ApplyLanguage();
+            SetStatus(() => T("StatusInit"), StatusKind.Busy);
+            Loaded += async (_, _) => await InitializeAsync();
+        }
+
+        private string T(string key) => UiText.Get(_lang, key);
+        private string TF(string key, params object[] args) => UiText.Format(_lang, key, args);
+
+        private static string FormatVersion(Version v) =>
+            v.Major == 0 ? "0.0.0-dev"
+            : v.Revision > 0 ? $"{v.Major}.{v.Minor:D2}.{v.Build:D2}.{v.Revision}" : $"{v.Major}.{v.Minor:D2}.{v.Build:D2}";
+
+        // ==================================================================
+        // Initialisierung
+        // ==================================================================
+
+        private async Task InitializeAsync()
+        {
+            await Task.Yield();
+
+            try
+            {
+                LoadSettings();
+            }
+            catch (SettingsException ex)
+            {
+                _log.Error($"Settings: {ex.Message}");
+                SetStatus(() => T("StatusNotReady"), StatusKind.Error);
+                ShowMessage(MessageKind.Error, T("ErrorTitle"), TF("ErrorSettings", ex.Message));
+                return;
+            }
+
+            if (_runtime.FindMissingFile() is { } missing)
+            {
+                _log.Error($"Runtime incomplete, missing: {missing}");
+                SetStatus(() => T("StatusNotReady"), StatusKind.Error);
+                ShowMessage(MessageKind.Error, T("ErrorTitle"), TF("ErrorNoRuntime", missing));
+                return;
+            }
+
+            try
+            {
+                await Task.Run(() =>
+                {
+                    _runtime.PrepareConfiguration(
+                        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        m => _log.Info(m));
+                    _runtime.CleanupStagedFiles(TimeSpan.FromHours(12));
+                });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.Error($"IcedTea configuration failed: {ex}");
+                SetStatus(() => T("StatusNotReady"), StatusKind.Error);
+                ShowMessage(MessageKind.Error, T("ErrorTitle"), TF("ErrorLaunch", ex.Message));
+                return;
+            }
+
+            _runtimeReady = true;
+            UpdateControls();
+            SetStatus(() => T("StatusReady"), StatusKind.Neutral);
+            _log.Info("Ready");
+
+            if (_settings!.UserFileError is { } userError)
+            {
+                ShowMessage(MessageKind.Warning, T("SetupTitle"), TF("ErrorUserServerFile", userError),
+                    primary: () => ShowSetup());
+            }
+            else if (!_settings.HasTrustedHosts)
+            {
+                _fileAwaitingSetup = string.IsNullOrWhiteSpace(_initialFile) ? null : _initialFile;
+                ShowSetup();
+            }
+            else if (!string.IsNullOrWhiteSpace(_initialFile))
+            {
+                SelectFile(_initialFile);
+            }
+
+            _ = CheckForUpdateAsync();
+        }
+
+        /// <summary>
+        /// Release-Einstellungen (engine_room\settings.json), Firmenliste (engine_room\settings.local.json)
+        /// und die bei der Ersteinrichtung gespeicherte Liste (%LOCALAPPDATA%).
+        /// </summary>
+        private void LoadSettings()
+        {
+            var engineRoom = System.IO.Path.Combine(App.AppDir, "engine_room");
+            _settings = CompanionSettings.Load(
+                System.IO.Path.Combine(engineRoom, CompanionSettings.FileName),
+                System.IO.Path.Combine(engineRoom, CompanionSettings.LocalFileName),
+                UserServerFile);
+            _log.Info($"Trusted hosts: {string.Join(", ", _settings.TrustedHosts)} | managed={_settings.IsManaged} | allowHttp={_settings.AllowHttp}");
+            if (_settings.UserFileError != null) _log.Warn($"User server file ignored: {_settings.UserFileError}");
+        }
+
+        // ==================================================================
+        // Sprache
+        // ==================================================================
+
+        private void Lang_Checked(object sender, RoutedEventArgs e)
+        {
+            if (sender is not RadioButton { Tag: string lang } || lang == _lang || !UiText.Languages.Contains(lang)) return;
+            _lang = lang;
+            App.Language = lang;
+            try { new UserPreferences { Language = lang }.Save(PreferencesFile); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.Warn($"Preferences not saved: {ex.Message}"); }
+            ApplyLanguage();
+        }
+
+        private void ApplyLanguage()
+        {
+            Language = System.Windows.Markup.XmlLanguage.GetLanguage(_lang);
+            Title = $"{ProductName} – {T("AppSubtitle")}";
+            SetAccessibleName(BtnSettings, T("Settings"));
+            LangGroup.ToolTip = T("Language");
+            AutomationProperties.SetName(LangGroup, T("Language"));
+            SetAccessibleName(BtnSettingsClose, T("Close"));
+
+            TxtDropTitle.Text = T("DropTitle");
+            TxtDropSubtitle.Text = T("DropSubtitle");
+            TxtDropOr.Text = T("DropOr");
+            TxtChoose.Text = T("ChooseFile");
+            BtnChoose.ToolTip = T("ChooseFile") + "  (Ctrl+O)";
+            TxtDragOverlay.Text = T("DropActive");
+            LblTitle.Text = T("LblTitle");
+            LblVendor.Text = T("LblVendor");
+            LblServer.Text = T("LblServer");
+            TxtOtherFile.Text = T("OtherFile");
+            TxtTrustedBand.Text = T("TrustedBand");
+            TxtBlockedFooter.Text = T("BlockedFooter");
+            TxtBlockedAddServer.Text = T("BlockedAddServerHint");
+
+            TxtSetupTitle.Text = T("SetupTitle");
+            TxtSetupSubtitle.Text = T("SetupSubtitle");
+            TxtSetupIntro.Text = T("SetupIntro");
+            TxtSetupWarning.Text = T("SetupWarning");
+            TxtSetupPlaceholder.Text = T("SetupPlaceholder");
+            TxtSetupLoadFile.Text = T("SetupLoadFile");
+            TxtSetupCancel.Text = T("SetupCancel");
+            TxtSetupSave.Text = T("SetupSave");
+
+            TxtSettingsTitle.Text = T("SettingsTitle");
+            TxtSecServers.Text = T("SecServers");
+            TxtServersManaged.Text = T("ServersManaged");
+            TxtEditServers.Text = T("EditServers");
+            TxtSecApp.Text = T("SecApp");
+            TxtAppVersion.Text = TF("AppVersion", AppVersion);
+            TxtOpenLogs.Text = T("OpenLogs");
+            TxtSecComponents.Text = T("SecComponents");
+            TxtInstalledHdr.Text = T("Installed");
+            TxtLatestHdr.Text = T("Latest");
+            TxtCompJava.Text = T("CompJava");
+            TxtCompIcedTea.Text = T("CompIcedTea");
+            TxtComponentsHint.Text = T("ComponentsHint");
+            TxtSecLicenses.Text = T("SecLicenses");
+            TxtSecDisclaimer.Text = T("SecDisclaimer");
+            TxtDisclaimer.Text = T("DisclaimerText");
+            TxtMsgCopy.Text = T("CopyDetails");
+            BuildLicenseLinks();
+
+            RenderSelection();
+            RenderLaunchButton();
+            RenderSetupPreview();
+            RenderServerList();
+            RenderUpdatePill();
+            _versionsLoaded = false; // Versions-Texte beim naechsten Oeffnen in der neuen Sprache
+            if (_statusText != null) TxtStatus.Text = _statusText();
+        }
+
+        private static void SetAccessibleName(FrameworkElement element, string name)
+        {
+            element.ToolTip = name;
+            AutomationProperties.SetName(element, name);
+        }
+
+        // ==================================================================
+        // Datei-Auswahl: Ziehen & Ablegen, Dialog, Kommandozeile
+        // ==================================================================
+
+        private static string[] DroppedFiles(DragEventArgs e)
+            => e.Data.GetDataPresent(DataFormats.FileDrop) ? e.Data.GetData(DataFormats.FileDrop) as string[] ?? Array.Empty<string>() : Array.Empty<string>();
+
+        private static string? FirstJnlp(string[] files)
+            => files.FirstOrDefault(f => f.EndsWith(".jnlp", StringComparison.OrdinalIgnoreCase));
+
+        private static string? FirstServerFile(string[] files)
+            => files.FirstOrDefault(f => ServerFileExtensions.Contains(System.IO.Path.GetExtension(f), StringComparer.OrdinalIgnoreCase));
+
+        private void Window_DragOver(object sender, DragEventArgs e)
+        {
+            var files = DroppedFiles(e);
+            e.Effects = DragDropEffects.None;
+
+            if (SetupSheet.Visibility == Visibility.Visible)
+            {
+                if (FirstServerFile(files) != null || FirstJnlp(files) != null) e.Effects = DragDropEffects.Copy;
+            }
+            else if (Scrim.Visibility != Visibility.Visible && _runtimeReady && !_busy
+                     && (FirstJnlp(files) != null || (FirstServerFile(files) != null && _settings?.IsManaged == false)))
+            {
+                e.Effects = DragDropEffects.Copy;
+                ShowDragHighlight(true);
+            }
+            e.Handled = true;
+        }
+
+        private void Window_DragLeave(object sender, DragEventArgs e) => ShowDragHighlight(false);
+
+        private void Window_Drop(object sender, DragEventArgs e)
+        {
+            ShowDragHighlight(false);
+            e.Handled = true;
+            var files = DroppedFiles(e);
+
+            if (SetupSheet.Visibility == Visibility.Visible)
+            {
+                if (FirstServerFile(files) is { } sf) LoadServerFile(sf);
+                else if (FirstJnlp(files) != null) ShowSetupFeedback(T("SetupIsJnlp"), false);
+                return;
+            }
+            if (Scrim.Visibility == Visibility.Visible || !_runtimeReady || _busy) return;
+
+            if (FirstJnlp(files) is { } jnlp) { SelectFile(jnlp); return; }
+            if (FirstServerFile(files) is { } serverFile && _settings?.IsManaged == false)
+            {
+                ShowSetup();
+                LoadServerFile(serverFile);
+                return;
+            }
+            SetStatus(() => T("ErrorInvalidFile"), StatusKind.Warning);
+        }
+
+        private void ShowDragHighlight(bool on)
+        {
+            if (FileCard.Visibility == Visibility.Visible)
+            {
+                DragOverlay.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+                return;
+            }
+            DropHighlight.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            DropOutline.SetResourceReference(Shape.StrokeProperty, on ? "AccentFill" : "DropStroke");
+            DropOutline.StrokeThickness = on ? 2 : 1.5;
+            TxtDropTitle.Text = on ? T("DropActive") : T("DropTitle");
+        }
+
+        private void BtnChoose_Click(object sender, RoutedEventArgs e) => ChooseFile();
+
+        private void ChooseFile()
+        {
+            if (!_runtimeReady || _busy) return;
+            var dlg = new OpenFileDialog
+            {
+                Title = T("SearchTitle"),
+                Filter = T("SearchFilter"),
+                InitialDirectory = DownloadsFolder(),
+                CheckFileExists = true,
+            };
+            if (dlg.ShowDialog(this) == true) SelectFile(dlg.FileName);
+        }
+
+        private static string DownloadsFolder()
+        {
+            var downloads = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            return Directory.Exists(downloads) ? downloads : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        }
+
+        private void SelectFile(string path)
+        {
+            if (_settings == null) return;
+            if (!_settings.HasTrustedHosts)
+            {
+                _fileAwaitingSetup = path;
+                ShowSetup();
+                return;
+            }
+
+            var result = JnlpInspector.InspectFile(path, _settings);
+            _selectedPath = path;
+            _checked = result;
+
+            if (result.IsTrusted)
+            {
+                _log.Info($"Selected (trusted): {System.IO.Path.GetFileName(path)} | {result.Info?.Title} | {result.Info?.Codebase}");
+                SetStatus(() => TF("StatusSelected", System.IO.Path.GetFileName(path)), StatusKind.Success);
+            }
+            else
+            {
+                _log.Warn($"BLOCKED: {System.IO.Path.GetFileName(path)} | verdict={result.Verdict} | detail={result.Detail}");
+                SetStatus(() => T("StatusBlocked"), StatusKind.Error);
+            }
+
+            RenderSelection();
+            UpdateControls();
+            if (result.IsTrusted) BtnLaunch.Focus();
+        }
+
+        private void RenderSelection()
+        {
+            RenderHero();
+            if (_checked == null || _selectedPath == null)
+            {
+                FileCard.Visibility = Visibility.Collapsed;
+                BtnOtherFile.Visibility = Visibility.Collapsed;
+                DropCard.Visibility = Visibility.Visible;
+                return;
+            }
+            DropCard.Visibility = Visibility.Collapsed;
+            FileCard.Visibility = Visibility.Visible;
+            BtnOtherFile.Visibility = Visibility.Visible;
+
+            TxtFileName.Text = System.IO.Path.GetFileName(_selectedPath);
+            TxtFileFolder.Text = System.IO.Path.GetDirectoryName(_selectedPath) ?? string.Empty;
+            var ext = System.IO.Path.GetExtension(_selectedPath).TrimStart('.');
+            TxtFileExt.Text = ext.Length is > 0 and <= 5 ? ext.ToUpperInvariant() : "?";
+            ValTitle.Text = _checked.Info?.Title ?? "?";
+            ValVendor.Text = _checked.Info?.Vendor ?? "?";
+            // In der Spalte nur der Servername, die volle Adresse als Tooltip
+            var codebase = _checked.Info?.Codebase;
+            ValServer.Text = Uri.TryCreate(codebase, UriKind.Absolute, out var cb) ? cb.Host : codebase ?? "?";
+            ValServer.ToolTip = codebase;
+
+            var ok = _checked.IsTrusted;
+            StatusCircle.SetResourceReference(Border.BackgroundProperty, ok ? "SuccessFill" : "DangerFill");
+            StatusIcon.Data = (Geometry)FindResource(ok ? "IconCheck" : "IconClose");
+            SetAccessibleName(StatusCircle, ok ? T("BadgeTrusted") : T("BadgeBlocked"));
+
+            TrustedBand.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
+            BlockedBar.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
+            if (!ok)
+            {
+                TxtBlockedMessage.Text = BlockedMessage(_checked);
+                BtnBlockedAddServer.Visibility = _checked.Verdict == JnlpVerdict.UntrustedHost && _settings?.IsManaged == false
+                    ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        /// <summary>Grosse Ueberschrift: in welchem Schritt ist der Benutzer, was ist zu tun.</summary>
+        private void RenderHero()
+        {
+            var culture = System.Globalization.CultureInfo.GetCultureInfo(_lang);
+            string eyebrow, headline;
+            if (_checked == null || _selectedPath == null)
+                (eyebrow, headline) = (TF("StepOf", 1), T("HeroEmpty"));
+            else if (_checked.IsTrusted)
+                (eyebrow, headline) = (TF("StepOf", 2), T("HeroReady"));
+            else
+                (eyebrow, headline) = (T("BadgeBlocked"), T("HeroBlocked"));
+            TxtEyebrow.Text = eyebrow.ToUpper(culture);
+            TxtEyebrow.SetResourceReference(TextBlock.ForegroundProperty,
+                _checked != null && !_checked.IsTrusted ? "DangerText" : "TextTertiary");
+            TxtHeadline.Text = headline;
+        }
+
+        private string BlockedMessage(JnlpCheckResult r) => r.Verdict switch
+        {
+            JnlpVerdict.UntrustedHost => TF("BlockedUntrustedHost", r.Detail),
+            JnlpVerdict.InsecureScheme => TF("BlockedInsecure", r.Detail),
+            JnlpVerdict.MissingCodebase or JnlpVerdict.InvalidUrl => TF("BlockedInvalidUrl", r.Detail),
+            JnlpVerdict.FileTooLarge => T("BlockedTooLarge"),
+            JnlpVerdict.FileNotFound => T("BlockedNotFound"),
+            _ => TF("BlockedNotJnlp", r.Detail),
+        };
+
+        // ==================================================================
+        // Start der Druckanwendung
+        // ==================================================================
+
+        private async void BtnLaunch_Click(object sender, RoutedEventArgs e)
+        {
+            var file = _checked;
+            if (file is not { IsTrusted: true, Content: not null, Info: not null } || _busy || !_runtimeReady) return;
+
+            SetBusy(true);
+            string? staged = null;
+            try
+            {
+                // 1. Herausgeber pruefen und im isolierten Speicher hinterlegen (sonst: Sandbox)
+                if (file.Info.MainJar is { } mainJar)
+                {
+                    SetStatus(() => T("StatusCheckingPublisher"), StatusKind.Busy);
+                    var publisher = await PublisherTrust.FetchAsync(JarHttp, mainJar, _settings!);
+                    if (publisher == null)
+                        _log.Warn("Main jar is not signed.");
+                    else if (!PublisherTrust.IsTrusted(_runtime, publisher))
+                        await Task.Run(() => PublisherTrust.Trust(_runtime, publisher, HostEnvironment(), m => _log.Info(m)));
+                    else
+                        _log.Info($"Publisher already trusted: {publisher.Name}");
+                }
+
+                // 2. Gepruefte, bereinigte Fassung starten - nicht erneut die Datei vom Datentraeger
+                SetStatus(() => T("StatusLaunching"), StatusKind.Busy);
+                staged = _runtime.StageJnlp(file.Content);
+                var psi = _runtime.CreateStartInfo(staged, HostEnvironment(), file.Info);
+                _log.Info($"Exec: {psi.FileName} {string.Join(" ", psi.ArgumentList)}");
+
+                var output = new OutputCapture(_log);
+                var proc = new Process { StartInfo = psi };
+                proc.OutputDataReceived += (_, a) => output.Add(a.Data);
+                proc.ErrorDataReceived += (_, a) => output.Add(a.Data);
+                if (!proc.Start()) throw new InvalidOperationException("Java could not be started.");
+                proc.BeginOutputReadLine();
+                proc.BeginErrorReadLine();
+                _runningApps++;
+
+                var exitTask = proc.WaitForExitAsync();
+                var stagedForMonitor = staged;
+                staged = null; // ab hier loescht MonitorAsync
+                var monitor = MonitorAsync(proc, exitTask, output, stagedForMonitor);
+
+                // Kurz warten: Ein Fehler beim Start (z.B. Netzwerk) kommt meist sofort
+                if (await Task.WhenAny(exitTask, Task.Delay(StartupGrace)) != exitTask)
+                    SetStatus(() => T("StatusStarted"), StatusKind.Success);
+                SetBusy(false);
+                await monitor;
+            }
+            catch (Exception ex) when (ex is PublisherTrustException or HttpRequestException or TaskCanceledException)
+            {
+                // Herausgeber nicht pruefbar: nicht starten (die Anwendung liefe sonst in der Sandbox und scheitert)
+                _log.Error($"Publisher check failed: {ex}");
+                SetStatus(() => T("StatusLaunchFailed"), StatusKind.Error);
+                var jar = file.Info.MainJar is { } u ? JnlpInspector.Redact(u.AbsoluteUri) : "?";
+                ShowMessage(MessageKind.Error, T("LaunchErrorTitle"), TF("PublisherFailed", jar), Detail(ex));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception)
+            {
+                _log.Error($"Launch failed: {ex}");
+                SetStatus(() => T("StatusLaunchFailed"), StatusKind.Error);
+                ShowMessage(MessageKind.Error, T("LaunchErrorTitle"), TF("ErrorLaunch", Shorten(ex.Message)), Detail(ex));
+            }
+            finally
+            {
+                if (staged != null) IcedTeaRuntime.DeleteStaged(staged);
+                if (_busy) SetBusy(false);
+            }
+        }
+
+        /// <summary>Wartet auf das Ende der Druckanwendung und wertet die Ausgabe aus.</summary>
+        private async Task MonitorAsync(Process proc, Task exitTask, OutputCapture output, string staged)
+        {
+            try
+            {
+                await exitTask;
+                int exitCode;
+                try { exitCode = proc.ExitCode; } catch (InvalidOperationException) { exitCode = -1; }
+                _log.Info($"Java exited (ExitCode={exitCode})");
+
+                var text = output.Text;
+                if (LaunchErrorTranslator.IndicatesFailure(text, exitCode))
+                {
+                    var (kind, firstLine) = LaunchErrorTranslator.Translate(text);
+                    if (kind == LaunchErrorKind.None) kind = LaunchErrorKind.Other;
+                    var message = T("LaunchError" + kind);
+                    SetStatus(() => TF("StatusError", T("LaunchError" + kind)), StatusKind.Error);
+                    ShowMessage(MessageKind.Error, T("LaunchErrorTitle"), message,
+                        string.IsNullOrEmpty(firstLine) ? null : firstLine);
+                }
+                else if (_runningApps <= 1 && !_busy)
+                {
+                    SetStatus(() => T("StatusFinished"), StatusKind.Neutral);
+                }
+            }
+            finally
+            {
+                _runningApps--;
+                IcedTeaRuntime.DeleteStaged(staged);
+                proc.Dispose();
+                UpdateControls();
+            }
+        }
+
+        /// <summary>Sammelt die Ausgabe von Java begrenzt und schreibt sie bereinigt ins Log.</summary>
+        private sealed class OutputCapture
+        {
+            private readonly StringBuilder _sb = new();
+            private readonly FileLogger _log;
+            private int _lines;
+
+            public OutputCapture(FileLogger log) => _log = log;
+
+            public void Add(string? line)
+            {
+                if (line == null) return;
+                lock (_sb)
+                {
+                    if (_lines++ < MaxLoggedLines) _log.Info("[java] " + LaunchErrorTranslator.RedactUrls(line));
+                    if (_sb.Length < MaxCapturedOutput) _sb.AppendLine(line);
+                }
+            }
+
+            public string Text { get { lock (_sb) return _sb.ToString(); } }
+        }
+
+        private static IDictionary<string, string?> HostEnvironment()
+        {
+            var dict = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            foreach (DictionaryEntry kv in Environment.GetEnvironmentVariables())
+                dict[(string)kv.Key] = kv.Value as string;
+            return dict;
+        }
+
+        /// <summary>Erste Zeile, gekuerzt: Fuer den Meldungstext; Vollstaendiges steht in den Details.</summary>
+        private static string Shorten(string text)
+        {
+            var line = text.Split('\n')[0].Trim();
+            var dot = line.IndexOf(". ", StringComparison.Ordinal);
+            if (dot > 20) line = line.Substring(0, dot + 1);
+            return line.Length > 140 ? line.Substring(0, 140) + "…" : line;
+        }
+
+        private static string Detail(Exception ex) => LaunchErrorTranslator.RedactUrls($"{ex.GetType().Name}: {ex.Message}");
+
+        private void SetBusy(bool busy)
+        {
+            _busy = busy;
+            RenderLaunchButton();
+            UpdateControls();
+        }
+
+        private void RenderLaunchButton()
+        {
+            TxtLaunch.Text = _busy ? T("Launching") : T("Launch");
+            LaunchIcon.Visibility = _busy ? Visibility.Collapsed : Visibility.Visible;
+            LaunchSpinner.Visibility = _busy ? Visibility.Visible : Visibility.Collapsed;
+            SpinnerRotation.BeginAnimation(RotateTransform.AngleProperty, _busy
+                ? new DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9)) { RepeatBehavior = RepeatBehavior.Forever }
+                : null);
+        }
+
+        private void UpdateControls()
+        {
+            var idle = _runtimeReady && !_busy;
+            BtnChoose.IsEnabled = idle;
+            BtnOtherFile.IsEnabled = idle;
+            BtnLaunch.IsEnabled = idle && _checked?.IsTrusted == true;
+            BtnUpdate.IsEnabled = !_busy;
+        }
+
+        // ==================================================================
+        // Ersteinrichtung: freigegebene ERP-Server
+        // ==================================================================
+
+        private void BtnEditServers_Click(object sender, RoutedEventArgs e) => ShowSetup();
+
+        private void ShowSetup()
+        {
+            if (_settings == null || _busy) return;
+            if (_settings.IsManaged) { ShowSettings(); return; } // Liste der IT: nicht aenderbar
+
+            TxtSetupInput.Text = string.Join(Environment.NewLine, ServerSetup.ReadSaved(UserServerFile));
+            RenderSetupPreview();
+            ShowSheet(SetupSheet);
+            SetStatus(() => T("StatusSetup"), StatusKind.Warning);
+            TxtSetupInput.Focus();
+            TxtSetupInput.CaretIndex = TxtSetupInput.Text.Length;
+        }
+
+        private void TxtSetupInput_TextChanged(object sender, TextChangedEventArgs e) => RenderSetupPreview();
+
+        private void RenderSetupPreview()
+        {
+            TxtSetupPlaceholder.Visibility = TxtSetupInput.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            var r = ServerSetup.Parse(TxtSetupInput.Text);
+            BtnSetupSave.IsEnabled = r.IsValid;
+
+            if (r.LooksLikeJnlp) ShowSetupFeedback(T("SetupIsJnlp"), false);
+            else if (r.Invalid.Count > 0) ShowSetupFeedback(TF("SetupInvalid", string.Join(", ", r.Invalid.Take(5))), false);
+            else if (r.Hosts.Count == 0) ShowSetupFeedback(T("SetupEmpty"), null);
+            else ShowSetupFeedback(T("SetupWillAllow") + "  " + string.Join(",  ", r.Hosts), true);
+        }
+
+        /// <param name="ok">true = gruen mit Haken, false = rot mit Kreuz, null = neutraler Hinweis.</param>
+        private void ShowSetupFeedback(string text, bool? ok)
+        {
+            TxtSetupPreview.Text = text;
+            if (ok == null)
+            {
+                SetupPreviewIcon.Visibility = Visibility.Collapsed;
+                TxtSetupPreview.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+                return;
+            }
+            var brush = ok.Value ? "SuccessText" : "DangerText";
+            SetupPreviewIcon.Visibility = Visibility.Visible;
+            SetupPreviewIcon.Data = (Geometry)FindResource(ok.Value ? "IconCheck" : "IconClose");
+            SetupPreviewIcon.SetResourceReference(Shape.StrokeProperty, brush);
+            TxtSetupPreview.SetResourceReference(TextBlock.ForegroundProperty, brush);
+        }
+
+        private void BtnSetupLoadFile_Click(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = T("SetupFileTitle"),
+                Filter = T("SetupFileFilter"),
+                InitialDirectory = DownloadsFolder(),
+                CheckFileExists = true,
+            };
+            if (dlg.ShowDialog(this) == true) LoadServerFile(dlg.FileName);
+        }
+
+        private void LoadServerFile(string path)
+        {
+            ServerSetupResult r;
+            try { r = ServerSetup.ParseFile(path); }
+            catch (SettingsException ex)
+            {
+                _log.Warn($"Server file rejected: {ex.Message}");
+                ShowSetupFeedback(T("SetupFileUnreadable"), false);
+                return;
+            }
+            _log.Info($"Server file loaded: {System.IO.Path.GetFileName(path)} | hosts={string.Join(", ", r.Hosts)} | invalid={r.Invalid.Count}");
+
+            if (r.LooksLikeJnlp) { ShowSetupFeedback(T("SetupIsJnlp"), false); return; }
+            if (r.Hosts.Count == 0) { ShowSetupFeedback(T("SetupFileEmpty"), false); return; }
+            // Ungueltige Eintraege bleiben sichtbar, Speichern bleibt dann gesperrt
+            TxtSetupInput.Text = string.Join(Environment.NewLine, r.Hosts.Concat(r.Invalid));
+            BtnSetupSave.Focus();
+        }
+
+        private void BtnSetupCancel_Click(object sender, RoutedEventArgs e)
+        {
+            _fileAwaitingSetup = null;
+            CloseSheets();
+        }
+
+        private void BtnSetupSave_Click(object sender, RoutedEventArgs e)
+        {
+            var r = ServerSetup.Parse(TxtSetupInput.Text);
+            if (!r.IsValid) { RenderSetupPreview(); return; }
+
+            try
+            {
+                ServerSetup.Save(UserServerFile, r.Hosts);
+                LoadSettings();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SettingsException or ArgumentException)
+            {
+                _log.Error($"Saving server list failed: {ex}");
+                ShowSetupFeedback(TF("SetupSaveFailed", ex.Message), false);
+                return;
+            }
+            _log.Info($"Server list saved by user: {string.Join(", ", r.Hosts)}");
+
+            var pending = _fileAwaitingSetup ?? _selectedPath;
+            _fileAwaitingSetup = null;
+            CloseSheets();
+            SetStatus(() => T("SetupSaved"), StatusKind.Success);
+            if (pending != null) SelectFile(pending); // mit der neuen Liste erneut pruefen
+        }
+
+        // ==================================================================
+        // Einstellungen
+        // ==================================================================
+
+        private void BtnSettings_Click(object sender, RoutedEventArgs e) => ShowSettings();
+
+        private void ShowSettings()
+        {
+            RenderServerList();
+            BuildLicenseLinks();
+            ShowSheet(SettingsSheet);
+            BtnSettingsClose.Focus();
+            if (!_versionsLoaded) _ = LoadVersionsAsync();
+        }
+
+        private void RenderServerList()
+        {
+            TxtServersList.Text = _settings is { HasTrustedHosts: true } s
+                ? string.Join("\n", s.TrustedHosts)
+                : T("ServersNone");
+            var managed = _settings?.IsManaged == true;
+            TxtServersManaged.Visibility = managed ? Visibility.Visible : Visibility.Collapsed;
+            BtnEditServers.Visibility = managed ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void BuildLicenseLinks()
+        {
+            LicensesPanel.Children.Clear();
+            var links = new List<(string Label, string Url)>();
+            if (_settings?.UpdateRepository is { } repo)
+                links.Add(($"{T("LicenseThisApp")} – MIT", $"https://github.com/{repo}/blob/main/LICENSE"));
+            links.Add(("Eclipse Temurin 8 – GPLv2 + Classpath Exception", "https://openjdk.org/legal/gplv2+ce.html"));
+            links.Add(("IcedTea-Web – GPLv2 + Classpath Exception", "https://github.com/AdoptOpenJDK/IcedTea-Web/blob/master/COPYING"));
+            links.Add((".NET / WPF – MIT", "https://github.com/dotnet/runtime/blob/main/LICENSE.TXT"));
+            links.Add(("Plus Jakarta Sans – SIL Open Font License 1.1", "https://github.com/tokotype/PlusJakartaSans/blob/master/OFL.txt"));
+
+            foreach (var (label, url) in links)
+            {
+                var content = new StackPanel { Orientation = Orientation.Horizontal };
+                content.Children.Add(new System.Windows.Shapes.Path
+                {
+                    Data = (Geometry)FindResource("IconLink"),
+                    Style = (Style)FindResource("Icon"),
+                    Width = 13, Height = 13,
+                    Margin = new Thickness(0, 0, 8, 0),
+                });
+                content.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap });
+                var button = new Button { Style = (Style)FindResource("LinkButton"), Content = content, Tag = url };
+                AutomationProperties.SetName(button, TF("LicenseOpen", label));
+                button.Click += (_, _) => OpenUrl(url);
+                LicensesPanel.Children.Add(button);
+            }
+        }
+
+        private void BtnOpenLogs_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_log.LogDir) || !Directory.Exists(_log.LogDir)) return;
+            try { Process.Start(new ProcessStartInfo(_log.LogDir) { UseShellExecute = true }); }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { _log.Warn($"Log folder could not be opened: {ex.Message}"); }
+        }
+
+        /// <summary>Oeffnet nur https-Adressen im Browser.</summary>
+        private void OpenUrl(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return;
+            try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { _log.Warn($"Link could not be opened: {ex.Message}"); }
+        }
+
+        private async Task LoadVersionsAsync()
+        {
+            _versionsLoaded = true;
+            var itwInstalled = RuntimeVersions.ReadInstalledIcedTeaVersion(_runtime.IcedTeaDir);
+            var jdkInstalled = RuntimeVersions.ReadInstalledJreVersion(_runtime.JreDir);
+            TxtItwInstalled.Text = itwInstalled ?? T("VersionNotFound");
+            TxtJdkInstalled.Text = jdkInstalled ?? T("VersionNotFound");
+            TxtItwLatest.Text = TxtJdkLatest.Text = "…";
+            TxtItwStatus.Text = TxtJdkStatus.Text = T("VersionLoading");
+            TxtItwStatus.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+            TxtJdkStatus.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+
+            var itwTask = FetchLatestAsync(RuntimeVersions.IcedTeaLatestUrl, RuntimeVersions.ParseIcedTeaLatest);
+            var jdkTask = FetchLatestAsync(RuntimeVersions.TemurinLatestUrl, RuntimeVersions.ParseTemurinLatest);
+            var itwLatest = await itwTask;
+            var jdkLatest = await jdkTask;
+
+            TxtItwLatest.Text = itwLatest ?? "–";
+            TxtJdkLatest.Text = jdkLatest ?? "–";
+            Show(TxtItwStatus, itwLatest == null ? null : RuntimeVersions.CompareSemantic(itwInstalled, itwLatest));
+            Show(TxtJdkStatus, jdkLatest == null ? null : RuntimeVersions.CompareJava8(jdkInstalled, jdkLatest));
+
+            void Show(TextBlock target, VersionStatus? status)
+            {
+                var (text, brush) = status switch
+                {
+                    null => (T("VersionOffline"), "TextSecondary"),
+                    VersionStatus.UpToDate => (T("VersionUpToDate"), "SuccessText"),
+                    VersionStatus.UpdateAvailable => (T("VersionUpdate"), "WarningText"),
+                    _ => (T("VersionCompareFailed"), "TextSecondary"),
+                };
+                target.Text = text;
+                target.SetResourceReference(TextBlock.ForegroundProperty, brush);
+            }
+        }
+
+        private async Task<string?> FetchLatestAsync(string url, Func<string, string?> parse)
+        {
+            try { return parse(await Http.GetStringAsync(url)); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+            {
+                _log.Warn($"Version check {url}: {ex.Message}");
+                return null;
+            }
+        }
+
+        // ==================================================================
+        // Programm-Updates (GitHub Releases)
+        // ==================================================================
+
+        /// <summary>
+        /// Zertifikat, mit dem die laufende EXE signiert ist. Nur Updates, deren release.json
+        /// mit DEMSELBEN Schluessel signiert ist, werden installiert. null = EXE unsigniert.
+        /// </summary>
+        private static X509Certificate2? GetOwnSigner()
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrEmpty(exe)) return null;
+            try
+            {
+#pragma warning disable SYSLIB0057 // Liest nur das eingebettete Authenticode-Zertifikat der eigenen EXE
+                return new X509Certificate2(X509Certificate.CreateFromSignedFile(exe));
+#pragma warning restore SYSLIB0057
+            }
+            catch (CryptographicException) { return null; }
+        }
+
+        private async Task CheckForUpdateAsync()
+        {
+            if (_settings?.UpdateRepository is not { } repo) return;
+            using var signer = GetOwnSigner();
+            try
+            {
+                var result = await new UpdateClient(Http, repo).CheckAsync(CurrentVersion, signer);
+                switch (result.Status)
+                {
+                    case UpdateCheckStatus.Available:
+                    case UpdateCheckStatus.AvailableUnverified:
+                        _update = result;
+                        _log.Info($"Update available: {FormatVersion(result.Manifest!.Version)} ({result.Status}, {result.Detail})");
+                        break;
+                    case UpdateCheckStatus.Rejected:
+                        _log.Warn($"Update {result.Manifest?.Version} REJECTED: {result.Detail}");
+                        break;
+                    default:
+                        _log.Info($"Up to date (latest release: {result.Manifest?.Version})");
+                        break;
+                }
+                RenderUpdatePill();
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UpdateException)
+            {
+                _log.Info($"Update check skipped: {ex.Message}");
+            }
+        }
+
+        private void RenderUpdatePill()
+        {
+            if (_update?.Manifest is not { } m) { BtnUpdate.Visibility = Visibility.Collapsed; return; }
+            BtnUpdate.Visibility = Visibility.Visible;
+            TxtUpdate.Text = TF("UpdateAvailable", FormatVersion(m.Version));
+            BtnUpdate.ToolTip = T("UpdateTooltip");
+        }
+
+        private void BtnUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            if (_update?.Manifest is not { } manifest || _settings?.UpdateRepository is not { } repo) return;
+            var client = new UpdateClient(DownloadHttp, repo);
+            var version = FormatVersion(manifest.Version);
+
+            if (_update.Status == UpdateCheckStatus.AvailableUnverified)
+            {
+                ShowMessage(MessageKind.Info, T("UpdateTitle"), TF("UpdateUnverified", version),
+                    primaryText: T("OpenDownloadPage"), primary: () => OpenUrl(client.ReleasesPage.AbsoluteUri),
+                    secondaryText: T("Later"));
+                return;
+            }
+            if (_runningApps > 0)
+            {
+                ShowMessage(MessageKind.Info, T("UpdateTitle"), T("UpdateCloseFirst"));
+                return;
+            }
+            if (!UpdateInstaller.CanUpdateInPlace(App.AppDir))
+            {
+                ShowMessage(MessageKind.Info, T("UpdateTitle"), T("UpdateManual"),
+                    primaryText: T("OpenDownloadPage"), primary: () => OpenUrl(client.ReleasesPage.AbsoluteUri),
+                    secondaryText: T("Later"));
+                return;
+            }
+            ShowMessage(MessageKind.Info, T("UpdateTitle"), TF("UpdateConfirm", version),
+                primaryText: T("UpdateInstall"), primary: () => _ = InstallUpdateAsync(client, manifest),
+                secondaryText: T("Later"));
+        }
+
+        private async Task InstallUpdateAsync(UpdateClient client, UpdateManifest manifest)
+        {
+            if (_runningApps > 0 || _busy) return;
+            SetBusy(true);
+            try
+            {
+                var progress = new Progress<double>(p => SetStatus(() => TF("UpdateDownloading", p), StatusKind.Busy));
+                SetStatus(() => TF("UpdateDownloading", 0d), StatusKind.Busy);
+                var zip = await client.DownloadAsync(manifest, System.IO.Path.Combine(App.DataDir, "updates"), progress);
+                _log.Info($"Update downloaded and verified: {zip}");
+
+                SetStatus(() => T("UpdateInstalling"), StatusKind.Busy);
+                await Task.Run(() =>
+                {
+                    var root = UpdateInstaller.Extract(zip, App.AppDir);
+                    UpdateInstaller.Apply(root, App.AppDir, m => _log.Info(m));
+                });
+                try { File.Delete(zip); } catch (IOException) { }
+
+                _log.Info($"Update to {FormatVersion(manifest.Version)} installed - restarting");
+                Process.Start(new ProcessStartInfo(System.IO.Path.Combine(App.AppDir, UpdateInstaller.ExeName))
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = App.AppDir,
+                });
+                Application.Current.Shutdown();
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UpdateException
+                                           or IOException or UnauthorizedAccessException or InvalidDataException or Win32Exception)
+            {
+                _log.Error($"Update failed: {ex}");
+                SetStatus(() => TF("StatusError", T("UpdateTitle")), StatusKind.Error);
+                ShowMessage(MessageKind.Error, T("UpdateTitle"), TF("UpdateFailed", ex.Message));
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+
+        // ==================================================================
+        // Ueberlagerungen (Einrichtung, Einstellungen, Meldungen)
+        // ==================================================================
+
+        private void ShowSheet(Border sheet)
+        {
+            foreach (var s in new[] { SetupSheet, SettingsSheet, MessageSheet })
+                s.Visibility = s == sheet ? Visibility.Visible : Visibility.Collapsed;
+            Scrim.Visibility = Visibility.Visible;
+            MainRoot.IsEnabled = false;
+        }
+
+        private void CloseSheets()
+        {
+            SetupSheet.Visibility = SettingsSheet.Visibility = MessageSheet.Visibility = Visibility.Collapsed;
+            Scrim.Visibility = Visibility.Collapsed;
+            MainRoot.IsEnabled = true;
+            _msgPrimaryAction = _msgSecondaryAction = null;
+
+            if (_settings is { HasTrustedHosts: false } && _runtimeReady)
+                SetStatus(() => T("StatusSetup"), StatusKind.Warning);
+            else if (_checked == null && _runtimeReady && _statusKind == StatusKind.Warning)
+                SetStatus(() => T("StatusReady"), StatusKind.Neutral);
+            (BtnLaunch.IsEnabled ? (UIElement)BtnLaunch : BtnChoose).Focus();
+        }
+
+        private void CloseSheets_Click(object sender, RoutedEventArgs e) => CloseSheets();
+
+        private void ShowMessage(MessageKind kind, string title, string body, string? details = null,
+            string? primaryText = null, Action? primary = null, string? secondaryText = null, Action? secondary = null)
+        {
+            TxtMsgTitle.Text = title;
+            TxtMsgBody.Text = body;
+            MsgDetailsPanel.Visibility = string.IsNullOrEmpty(details) ? Visibility.Collapsed : Visibility.Visible;
+            TxtMsgDetails.Text = details ?? string.Empty;
+            TxtMsgCopy.Text = T("CopyDetails");
+
+            var (icon, brush) = kind switch
+            {
+                MessageKind.Error => ("IconError", "DangerText"),
+                MessageKind.Warning => ("IconWarning", "WarningText"),
+                _ => ("IconInfo", "AccentText"),
+            };
+            MsgIcon.Data = (Geometry)FindResource(icon);
+            MsgIcon.SetResourceReference(Shape.StrokeProperty, brush);
+
+            TxtMsgPrimary.Text = primaryText ?? T("Ok");
+            _msgPrimaryAction = primary;
+            BtnMsgSecondary.Visibility = secondaryText == null ? Visibility.Collapsed : Visibility.Visible;
+            TxtMsgSecondary.Text = secondaryText ?? string.Empty;
+            _msgSecondaryAction = secondary;
+
+            ShowSheet(MessageSheet);
+            BtnMsgPrimary.Focus();
+        }
+
+        private void BtnMsgPrimary_Click(object sender, RoutedEventArgs e)
+        {
+            var action = _msgPrimaryAction;
+            CloseSheets();
+            action?.Invoke();
+        }
+
+        private void BtnMsgSecondary_Click(object sender, RoutedEventArgs e)
+        {
+            var action = _msgSecondaryAction;
+            CloseSheets();
+            action?.Invoke();
+        }
+
+        private void BtnMsgCopy_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Clipboard.SetText($"{ProductName} {AppVersion}\n{TxtMsgTitle.Text}\n{TxtMsgBody.Text}\n\n{TxtMsgDetails.Text}");
+                TxtMsgCopy.Text = T("Copied");
+            }
+            catch (System.Runtime.InteropServices.COMException) { }
+        }
+
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && Scrim.Visibility == Visibility.Visible)
+            {
+                if (MessageSheet.Visibility == Visibility.Visible)
+                {
+                    // Esc = "Spaeter"/Abbrechen bei Rueckfragen, sonst OK ohne Aktion
+                    var action = BtnMsgSecondary.Visibility == Visibility.Visible ? _msgSecondaryAction : null;
+                    CloseSheets();
+                    action?.Invoke();
+                }
+                else
+                {
+                    if (SetupSheet.Visibility == Visibility.Visible) _fileAwaitingSetup = null;
+                    CloseSheets();
+                }
+                e.Handled = true;
+            }
+            else if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control && Scrim.Visibility != Visibility.Visible)
+            {
+                ChooseFile();
+                e.Handled = true;
+            }
+        }
+
+        // ==================================================================
+        // Status
+        // ==================================================================
+
+        private void SetStatus(Func<string> text, StatusKind kind)
+        {
+            _statusText = text;
+            _statusKind = kind;
+            TxtStatus.Text = text();
+            StatusDot.SetResourceReference(Shape.FillProperty, kind switch
+            {
+                StatusKind.Busy => "AccentText",
+                StatusKind.Success => "SuccessText",
+                StatusKind.Warning => "WarningText",
+                StatusKind.Error => "DangerText",
+                _ => "TextTertiary",
+            });
+        }
+
+        private static HttpClient CreateHttpClient(HttpMessageHandler handler, TimeSpan timeout)
+        {
+            var http = new HttpClient(handler) { Timeout = timeout };
+            http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("BLPrintCompanion", AppVersion));
+            return http;
+        }
+    }
+}

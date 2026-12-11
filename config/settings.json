@@ -1,0 +1,18 @@
+{
+  // BL Print Companion - Grundeinstellungen (Teil jedes Releases)
+  //
+  // Diese Datei ist oeffentlich. Firmenspezifische Server gehoeren NICHT hierher,
+  // sondern in engine_room\settings.local.json auf den PCs der Firma
+  // (Vorlage: config/settings.local.example.json). Die lokale Datei ist nicht
+  // im Repository und bleibt bei Updates erhalten.
+  //
+  // Ohne freigegebene Server wird jede JNLP-Datei blockiert.
+  "trustedHosts": [],
+
+  // Unverschluesseltes http:// erlauben? Nur setzen, wenn der ERP-Server kein https anbietet.
+  "allowHttp": false,
+
+  // GitHub-Repository, aus dessen Releases die App Updates anbietet ("owner/name").
+  // Leer lassen, um die Update-Pruefung abzuschalten.
+  "updateRepository": "bmhamburg/BLPrintCompanion"
+}

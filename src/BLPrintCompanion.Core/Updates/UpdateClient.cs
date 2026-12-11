@@ -1,0 +1,166 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace BLPrintCompanion.Core.Updates
+{
+    public enum UpdateCheckStatus
+    {
+        /// <summary>Installierte Version ist aktuell (oder neuer).</summary>
+        UpToDate,
+        /// <summary>Neuere, gepruefte Version verfuegbar (kann direkt installiert werden).</summary>
+        Available,
+        /// <summary>Neuere Version verfuegbar, laufende EXE ist unsigniert: nur Download im Browser anbieten.</summary>
+        AvailableUnverified,
+        /// <summary>Neuere Version gefunden, aber Signatur fehlt oder ist ungueltig -> wird NICHT angeboten.</summary>
+        Rejected,
+    }
+
+    public sealed record UpdateCheckResult(UpdateCheckStatus Status, UpdateManifest? Manifest, string Detail);
+
+    /// <summary>
+    /// Fragt Updates aus GitHub-Releases ab und laedt sie herunter.
+    ///
+    /// Verwendet die Download-URLs ("releases/latest/download/...") statt der GitHub-API:
+    /// keine Rate-Limits, auch wenn viele Benutzer hinter derselben Firmen-IP sitzen.
+    ///
+    /// Vertrauenskette:
+    ///  1. release.json ist mit dem Code-Signing-Schluessel signiert (release.json.sig).
+    ///  2. Die Signatur wird gegen das Zertifikat der LAUFENDEN, signierten EXE geprueft.
+    ///  3. release.json enthaelt den SHA-256 des ZIP-Pakets -> deckt alle Dateien ab.
+    /// Ist die laufende EXE unsigniert, gibt es keinen Schluessel: dann schuetzen nur HTTPS + Hash.
+    /// </summary>
+    public sealed class UpdateClient
+    {
+        public const long MaxPackageSize = 600L * 1024 * 1024;
+
+        private readonly HttpClient _http;
+        public string Repository { get; }
+
+        public UpdateClient(HttpClient http, string repository)
+        {
+            _http = http;
+            Repository = repository;
+        }
+
+        public Uri ManifestUrl => new($"https://github.com/{Repository}/releases/latest/download/{UpdateManifest.FileName}");
+        public Uri SignatureUrl => new($"https://github.com/{Repository}/releases/latest/download/{UpdateManifest.SignatureFileName}");
+        public Uri ReleasesPage => new($"https://github.com/{Repository}/releases/latest");
+
+        public Uri PackageUrl(UpdateManifest m) =>
+            new($"https://github.com/{Repository}/releases/download/{Uri.EscapeDataString(m.Tag)}/{Uri.EscapeDataString(m.Asset)}");
+
+        /// <param name="current">Version der laufenden App.</param>
+        /// <param name="trustedSigner">Signaturzertifikat der laufenden EXE, oder null wenn unsigniert.</param>
+        public async Task<UpdateCheckResult> CheckAsync(Version current, X509Certificate2? trustedSigner, CancellationToken ct = default)
+        {
+            var manifestBytes = await GetSmallAsync(ManifestUrl, ct).ConfigureAwait(false)
+                ?? throw new UpdateException("No release published yet.");
+            var manifest = UpdateManifest.Parse(manifestBytes);
+
+            if (manifest.Version <= current)
+                return new UpdateCheckResult(UpdateCheckStatus.UpToDate, manifest, string.Empty);
+
+            if (trustedSigner != null)
+            {
+                var sigBytes = await GetSmallAsync(SignatureUrl, ct).ConfigureAwait(false);
+                if (sigBytes == null)
+                    return new UpdateCheckResult(UpdateCheckStatus.Rejected, manifest, "release.json.sig missing");
+                if (!UpdateManifest.VerifySignature(manifestBytes, Encoding.ASCII.GetString(sigBytes), trustedSigner))
+                    return new UpdateCheckResult(UpdateCheckStatus.Rejected, manifest, "invalid signature");
+            }
+
+            // Ohne eigene Signatur gibt es keinen Schluessel, gegen den geprueft werden kann:
+            // dann nur auf die neue Version hinweisen (Download im Browser), nicht selbst installieren.
+            return trustedSigner == null
+                ? new UpdateCheckResult(UpdateCheckStatus.AvailableUnverified, manifest, "unsigned installation: manual download only")
+                : new UpdateCheckResult(UpdateCheckStatus.Available, manifest, "signature verified");
+        }
+
+        /// <summary>Laedt das Paket herunter und prueft den SHA-256 aus dem Manifest.</summary>
+        public async Task<string> DownloadAsync(UpdateManifest manifest, string targetDir,
+            IProgress<double>? progress = null, CancellationToken ct = default)
+        {
+            Directory.CreateDirectory(targetDir);
+            var target = Path.Combine(targetDir, manifest.Asset);
+            var tmp = target + ".part";
+            try
+            {
+            using (var resp = await _http.GetAsync(PackageUrl(manifest), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+            {
+                resp.EnsureSuccessStatusCode();
+                EnsureHttps(resp);
+                var total = resp.Content.Headers.ContentLength;
+                if (total > MaxPackageSize) throw new UpdateException("Update package is too large.");
+
+                using var sha = SHA256.Create();
+                await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+                await using (var dst = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    var buffer = new byte[81920];
+                    long read = 0;
+                    int n;
+                    while ((n = await src.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+                    {
+                        read += n;
+                        if (read > MaxPackageSize) throw new UpdateException("Update package is too large.");
+                        sha.TransformBlock(buffer, 0, n, null, 0);
+                        await dst.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
+                        if (total > 0) progress?.Report((double)read / total.Value);
+                    }
+                }
+                sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                var actual = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
+                if (actual != manifest.Sha256)
+                {
+                    File.Delete(tmp);
+                    throw new UpdateException($"SHA-256 mismatch (expected {manifest.Sha256}, got {actual}).");
+                }
+            }
+
+            File.Move(tmp, target, overwrite: true);
+            return target;
+            }
+            catch
+            {
+                // Abbruch, Netzwerkfehler oder falscher Hash: keine halben Dateien liegen lassen
+                try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                throw;
+            }
+        }
+
+        private async Task<byte[]?> GetSmallAsync(Uri url, CancellationToken ct)
+        {
+            using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (resp.StatusCode == HttpStatusCode.NotFound) return null;
+            resp.EnsureSuccessStatusCode();
+            EnsureHttps(resp);
+            if (resp.Content.Headers.ContentLength > UpdateManifest.MaxSize)
+                throw new UpdateException($"{url} is too large.");
+
+            await using var s = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var ms = new MemoryStream();
+            var buffer = new byte[8192];
+            int n;
+            while ((n = await s.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false)) > 0)
+            {
+                ms.Write(buffer, 0, n);
+                if (ms.Length > UpdateManifest.MaxSize) throw new UpdateException($"{url} is too large.");
+            }
+            return ms.ToArray();
+        }
+
+        private static void EnsureHttps(HttpResponseMessage resp)
+        {
+            // HttpClient folgt keinen https->http-Weiterleitungen; zur Sicherheit trotzdem pruefen
+            if (resp.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps)
+                throw new UpdateException("Update download was redirected to a non-HTTPS address.");
+        }
+    }
+}

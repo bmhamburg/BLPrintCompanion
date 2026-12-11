@@ -1,0 +1,164 @@
+# Erstellt automatisch ein neues Release:
+#  - woechentlich, wenn Adoptium ein neues Temurin JDK 8 veroeffentlicht hat
+#  - jederzeit manuell ueber "Run workflow" (z.B. nach Code-Aenderungen)
+#
+# Die App findet neue Releases selbst (Update-Knopf oben rechts) und prueft deren Signatur.
+#
+# Signieren (empfohlen): Repository-Secrets anlegen
+#   CODESIGN_PFX_BASE64    Inhalt von codesign.pfx als Base64
+#                          PowerShell: [Convert]::ToBase64String([IO.File]::ReadAllBytes("codesign.pfx")) | Set-Clipboard
+#   CODESIGN_PFX_PASSWORD  Passwort der PFX-Datei
+# Am besten als Secrets der Umgebung "release" (Settings -> Environments -> release), nicht als
+# Repository-Secrets: dann bekommt nur dieser Job sie. Dort koennen auch Pflicht-Freigaben
+# (Required reviewers) eingestellt werden, falls jedes Release vorher bestaetigt werden soll.
+# Ohne Signatur-Secrets entsteht nur ein ENTWURF (Draft), der nicht automatisch an die Apps geht.
+name: Release
+
+on:
+  schedule:
+    - cron: "37 3 * * 2" # dienstags 03:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  decide:
+    # Nur vom Standard-Branch aus veroeffentlichen
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      version: ${{ steps.decide.outputs.version }}
+      reason: ${{ steps.decide.outputs.reason }}
+    steps:
+      - name: Decide whether to release
+        id: decide
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # Werte von aussen (Adoptium-API, letztes Release) nur nach Pruefung weiterverwenden
+          function Get-SafeVersion([object]$value) {
+            $text = [string]$value
+            if ($text -match '^[0-9A-Za-z._+-]{1,40}$') { $text } else { "" }
+          }
+          $api = "https://api.adoptium.net/v3/assets/latest/8/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse"
+          $latestJdk = Get-SafeVersion (@(Invoke-RestMethod -Uri $api)[0].version.openjdk_version)
+          if (-not $latestJdk) { throw "Unerwartete Antwort der Adoptium-API" }
+          $latestUpdate = if ($latestJdk -match '(?:1\.8\.0_|8u)(\d+)') { [int]$Matches[1] } else { 0 }
+
+          $release = $true
+          $reason = "Manual release"
+          if ($env:EVENT_NAME -eq "schedule") {
+            gh release download --repo $env:GITHUB_REPOSITORY --pattern release.json --dir last-release 2>$null
+            if (Test-Path last-release/release.json) {
+              $last = Get-Content last-release/release.json -Raw | ConvertFrom-Json
+              $lastJdk = Get-SafeVersion $last.temurin
+              $lastVersion = Get-SafeVersion $last.version
+              $lastUpdate = if ($lastJdk -match '(?:1\.8\.0_|8u)(\d+)') { [int]$Matches[1] } else { 0 }
+              if ($lastUpdate -ge $latestUpdate) {
+                $release = $false
+                $reason = "Temurin $latestJdk is already released ($lastVersion)"
+              } else {
+                $reason = "New Temurin JDK $latestJdk (previously $lastJdk)"
+              }
+            } else {
+              $reason = "First release"
+            }
+          }
+
+          $now = (Get-Date).ToUniversalTime()
+          $version = "{0}.{1}.{2}.{3}" -f $now.Year, $now.Month, $now.Day, $env:GITHUB_RUN_NUMBER
+          Write-Host "$reason -> release=$release, version=$version"
+          "release=$($release.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "reason=$reason" >> $env:GITHUB_OUTPUT
+          $global:LASTEXITCODE = 0
+
+  release:
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
+    runs-on: windows-latest
+    # Signatur-Secrets gehoeren in diese Umgebung (siehe oben)
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      # Kein Release ohne gruene Tests
+      - name: Test
+        run: dotnet test BLPrintCompanion.slnx -c Release
+
+      # Windows PowerShell 5.1 - wie auf den Rechnern, auf denen build.ps1 sonst laeuft
+      - name: Build
+        shell: powershell
+        env:
+          VERSION: ${{ needs.decide.outputs.version }}
+          CODESIGN_PFX_BASE64: ${{ secrets.CODESIGN_PFX_BASE64 }}
+          CODESIGN_PFX_PASSWORD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
+        run: |
+          $signArgs = @{}
+          if ($env:CODESIGN_PFX_BASE64) {
+            $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CODESIGN_PFX_BASE64))
+            $signArgs = @{ Sign = $true; SignCert = $pfx }
+          } else {
+            Write-Host "::warning::CODESIGN_PFX_BASE64 is not set - this release will be UNSIGNED."
+          }
+          try {
+            & .\build.ps1 -Package Zip -UpdateRuntime -Version $env:VERSION @signArgs
+          } finally {
+            if ($signArgs.SignCert) { Remove-Item $signArgs.SignCert -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.decide.outputs.version }}
+          REASON: ${{ needs.decide.outputs.reason }}
+        run: |
+          $m = Get-Content dist/release.json -Raw | ConvertFrom-Json
+          $signed = Test-Path dist/release.json.sig
+          $notes = @"
+          **$env:REASON**
+
+          | Komponente / Component / Composant | Version |
+          |---|---|
+          | BL Print Companion | $env:VERSION |
+          | Eclipse Temurin JDK 8 | $($m.temurin) |
+          | IcedTea-Web | $($m.icedtea) |
+          | Commit | $env:GITHUB_SHA |
+          | Signiert / Signed / Signé | $(if ($signed) { 'ja / yes / oui' } else { 'nein / no / non' }) |
+
+          **DE:** Installierte Versionen zeigen das Update automatisch an (Knopf oben rechts). Neuinstallation: ``BLPrintCompanion.zip`` herunterladen, entpacken, ``BLPrintCompanion.exe`` starten.
+
+          **EN:** Installed copies offer this update automatically (button at the top right). New installation: download ``BLPrintCompanion.zip``, extract it, start ``BLPrintCompanion.exe``.
+
+          **FR :** Les installations existantes proposent cette mise à jour automatiquement (bouton en haut à droite). Nouvelle installation : télécharger ``BLPrintCompanion.zip``, l’extraire, lancer ``BLPrintCompanion.exe``.
+          "@
+          $assets = @("dist/BLPrintCompanion.zip", "dist/release.json", "dist/SHA256SUMS.txt")
+          $draft = @()
+          if ($signed) {
+            $assets += "dist/release.json.sig"
+          } else {
+            # Unsignierte Builds nie automatisch an die Apps verteilen
+            $draft = @("--draft")
+            Write-Host "::warning::Unsigned build - created as DRAFT release only."
+          }
+          gh release create "v$env:VERSION" @assets --title "BL Print Companion $env:VERSION" --notes $notes --target $env:GITHUB_SHA @draft

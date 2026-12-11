@@ -1,0 +1,8 @@
+# BL Print Companion - Server-Datei (Beispiel)
+#
+# Diese Datei an die Benutzer schicken. Beim ersten Start fragt die App nach den
+# ERP-Servern: "Datei laden..." klicken oder die Datei ins Fenster ziehen.
+#
+# Eine Adresse pro Zeile. Erlaubt sind Servernamen oder komplette Links:
+erp.example.com
+https://erp-test.example.com/app/

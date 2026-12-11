@@ -1,0 +1,30 @@
+# Secrets: Signaturzertifikat und Passwort
+*.pfx
+*.p12
+codesign.*
+PFX-PASSWORT.txt
+.env
+.env.*
+
+# Firmenspezifische Freigabeliste (Server-Adressen) - nie committen
+settings.local.json
+
+# Build-Ausgaben
+build/
+dist/
+OLD/build/
+bin/
+obj/
+*.pdb
+*.iso
+
+# Drittanbieter-Binaries (Temurin, IcedTea-Web) - werden von build.ps1 geladen und geprueft
+dependencies/
+
+# IDE / OS
+.vs/
+.vscode/
+*.user
+*.suo
+Thumbs.db
+desktop.ini
