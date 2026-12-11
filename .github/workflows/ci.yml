@@ -1,4 +1,6 @@
 # Baut und testet bei jedem Push und Pull Request.
+# Zusaetzlich entsteht auf einem Windows-Runner das komplette Paket (Setup.exe + ZIP) als
+# herunterladbares Artefakt (Actions -> Lauf -> "Artifacts"). Es ist UNSIGNIERT und nur zum Testen.
 name: CI
 
 on:
@@ -34,3 +36,32 @@ jobs:
             if ($errors) { $failed = $true; $errors | ForEach-Object { Write-Host "::error file=$($f.Name)::$_" } }
           }
           if ($failed) { exit 1 }
+
+  package:
+    # Komplettes Windows-Paket bauen, wie es auch ein Release bauen wuerde (aber ohne Signatur)
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      # Windows PowerShell 5.1 - wie auf den Rechnern, auf denen build.ps1 sonst laeuft
+      - name: Build Setup.exe and ZIP
+        shell: powershell
+        run: .\build.ps1 -Package Setup,Zip -SkipTests
+
+      - name: Upload test package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BLPrintCompanion-test-${{ github.run_number }}
+          path: |
+            dist/BLPrintCompanion-Setup.exe
+            dist/BLPrintCompanion.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
