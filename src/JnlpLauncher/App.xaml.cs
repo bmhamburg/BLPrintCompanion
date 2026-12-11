@@ -52,12 +52,36 @@ namespace JnlpLauncher
             // Reste eines vorherigen Updates entfernen bzw. nach Abbruch wiederherstellen
             try { UpdateInstaller.CleanupLeftovers(AppDir); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Warn($"Update cleanup: {ex.Message}"); }
+            SyncInstalledVersion();
 
             // Eine Datei, die auf die EXE (oder deren Verknuepfung) gezogen wurde, kommt als Argument an
             var initialFile = e.Args.Length > 0 ? e.Args[0] : null;
             var window = new MainWindow(initialFile);
             MainWindow = window;
             window.Show();
+        }
+
+        /// <summary>
+        /// Nach einem In-App-Update die Versionsnummer in "Apps &amp; Features" nachziehen
+        /// (nur wenn die App per Setup installiert wurde und genau aus diesem Ordner laeuft).
+        /// </summary>
+        private static void SyncInstalledVersion()
+        {
+            var version = typeof(App).Assembly.GetName().Version;
+            if (version == null || version.Major == 0) return; // Entwickler-Build
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(InstallInfo.UninstallSubKey, writable: true);
+                if (key == null || !InstallInfo.IsSameInstallation(key.GetValue("InstallLocation") as string, AppDir)) return;
+                var current = version.ToString();
+                if (key.GetValue("DisplayVersion") as string == current) return;
+                key.SetValue("DisplayVersion", current);
+                Log.Info($"Installed version updated to {current}");
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+            {
+                Log.Warn($"Could not update installed version: {ex.Message}");
+            }
         }
 
         protected override void OnExit(ExitEventArgs e)

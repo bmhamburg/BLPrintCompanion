@@ -1,6 +1,6 @@
 # BL Print Companion
 
-**Drag & Drop-Starter für Java-Web-Start-Anwendungen (JNLP), ohne Installation und ohne Administratorrechte.**
+**Drag & Drop-Starter für Java-Web-Start-Anwendungen (JNLP), ohne Administratorrechte.**
 
 Manche ERP-Systeme drucken Bill of Ladings über eine kleine Java-8-Anwendung, die als `.jnlp`-Datei ausgeliefert wird. Seit Oracle Java Web Start abgeschafft hat, müssen Anwender dafür OpenWebStart oder IcedTea-Web selbst installieren und einrichten. In der Praxis scheitert das oft.
 
@@ -10,17 +10,32 @@ BL Print Companion bringt alles mit, was dafür nötig ist:
 - **IcedTea-Web** (nur die Java-Bibliothek `javaws.jar`; gestartet wird über das von der Eclipse Foundation signierte `javaw.exe`)
 - eine einfache Oberfläche: **Datei hineinziehen → Starten**, auf **Deutsch, Englisch und Französisch**, hell oder dunkel passend zu Windows
 
-Anwender müssen nichts installieren und nichts konfigurieren.
+Anwender müssen weder Java noch Web Start installieren oder konfigurieren: ein Setup per Doppelklick, ganz ohne Adminrechte.
 
 ---
 
 ## Für Anwender
 
-1. Den Ordner `BLPrintCompanion` (oder die ISO bzw. das ZIP) öffnen.
-2. `BLPrintCompanion.exe` starten.
-3. Die Bill-of-Lading-Datei aus dem ERP ins Fenster ziehen und auf **Starten** klicken.
+### Installation (empfohlen)
 
-Alternativ kann die `.jnlp`-Datei auch direkt auf `BLPrintCompanion.exe` gezogen werden.
+1. `BLPrintCompanion-Setup.exe` aus dem [neuesten Release](../../releases/latest) herunterladen und doppelklicken.
+2. Fertig. Das Setup braucht **keine Administratorrechte** und installiert nach `%LOCALAPPDATA%\Programs\BLPrintCompanion`. Es legt einen Startmenü-Eintrag an und auf Wunsch eine Desktop-Verknüpfung.
+3. `.jnlp`-Dateien öffnen sich danach per **Doppelklick** mit dem Companion (abwählbar im Setup).
+
+Das Setup erscheint in Deutsch, Englisch oder Französisch, passend zu Windows.
+
+**Deinstallieren:** Einstellungen → Apps → „BL Print Companion“. Die eingerichteten ERP-Server und die Spracheinstellung bleiben erhalten, falls später neu installiert wird (`%LOCALAPPDATA%\BLPrintCompanion\`).
+
+> Hatte jemand `.jnlp` vorher selbst einem anderen Programm zugewiesen (z. B. OpenWebStart), behält Windows diese Wahl. Dann einmal Rechtsklick auf die Datei → „Öffnen mit“ → „BL Print Companion“ → „Immer“.
+
+### Ohne Installation (portabel)
+
+1. `BLPrintCompanion.zip` herunterladen und **vollständig entpacken** (nicht aus dem ZIP heraus starten).
+2. `BLPrintCompanion.exe` starten.
+
+### Bedienung
+
+Die Bill-of-Lading-Datei aus dem ERP doppelklicken oder ins Fenster ziehen und auf **Drucken starten** klicken. Alternativ kann die `.jnlp`-Datei auch direkt auf `BLPrintCompanion.exe` gezogen werden.
 
 **Sprache:** Die App startet in der Sprache von Windows (Deutsch, Englisch oder Französisch, sonst Englisch). Oben rechts lässt sie sich umschalten; die Wahl wird gemerkt.
 
@@ -157,7 +172,7 @@ Die GitHub Actions sind auf Commit-SHAs gepinnt (Schutz vor manipulierten Tags).
 
 ```powershell
 .\build.ps1                         # interaktiv (oder build.bat doppelklicken)
-.\build.ps1 -Package Zip            # ohne Rückfragen
+.\build.ps1 -Package Setup,Zip      # ohne Rückfragen (wie der Release-Workflow)
 .\build.ps1 -UpdateRuntime          # neuestes Temurin JDK 8 laden
 .\build.ps1 -Sign                   # EXE + release.json signieren (siehe unten)
 .\build.ps1 -Version 2026.12.18.1   # Versionsnummer vorgeben
@@ -170,7 +185,14 @@ Ablauf:
 3. Unit-Tests ausführen und die EXE kompilieren (self-contained, eine Datei).
 4. Den portablen Ordner `dist\BLPrintCompanion\` erzeugen und JDK sowie IcedTea verschlanken (Lizenzdateien bleiben erhalten).
 5. Optional signieren.
-6. Optional ISO oder ZIP erstellen. Beim ZIP entsteht zusätzlich `dist\release.json` (mit `-Sign` auch signiert), außerdem `dist\SHA256SUMS.txt`.
+6. Pakete erstellen (mehrere möglich):
+   - **Setup:** `dist\BLPrintCompanion-Setup.exe` mit [Inno Setup](https://jrsoftware.org/isinfo.php). Ist Inno Setup ≥ 6.3 nicht installiert, lädt das Skript die festgelegte Version, prüft SHA256 und die Signatur des Herstellers und installiert sie ohne Adminrechte nach `dependencies\innosetup\`. Mit `-Sign` wird auch das Setup signiert. Skript: `installer\BLPrintCompanion.iss`.
+   - **ZIP:** zusätzlich entsteht `dist\release.json` (mit `-Sign` auch signiert) für die In-App-Updates.
+   - **ISO:** nur noch für Sonderfälle; aus einer ISO heraus sind keine In-App-Updates möglich.
+
+   Für alle Pakete wird `dist\SHA256SUMS.txt` geschrieben.
+
+**Internes Setup mit eurer Freigabeliste:** `config\settings.local.json` anlegen (Vorlage `config\settings.local.example.json`) und `.\build.ps1 -Package Setup -LocalSettings` ausführen. Benutzer dieses Setups müssen beim ersten Start nichts einrichten. Das Setup nie öffentlich hochladen.
 
 Entwicklung ohne Build-Skript:
 
@@ -193,6 +215,7 @@ Die Kernlogik (`src/BLPrintCompanion.Core`) ist plattformunabhängig und wird au
 ├── config/settings.json            öffentliche Grundeinstellungen (wird nach engine_room\ kopiert)
 ├── config/settings.local.example.json  Vorlage für ein internes Paket mit Freigabeliste (echte Datei nie committen)
 ├── config/server-list.example.txt  Vorlage für die Server-Datei, die Benutzer beim ersten Start laden
+├── installer/BLPrintCompanion.iss  Inno-Setup-Skript (Installation pro Benutzer, ohne Adminrechte)
 ├── build.ps1 / build.bat           Build-Pipeline
 ├── create_cert.ps1                 selbstsigniertes Code-Signing-Zertifikat erzeugen
 ├── RUN THIS FIRST.cmd              Zertifikat auf Ziel-PCs installieren
@@ -235,6 +258,8 @@ Voraussetzungen sind unter anderem ein öffentliches Repository, eine OSI-anerka
 | Firmen-Proxy | IcedTea-Web nutzt standardmäßig die Proxy-Einstellungen des Browsers und fällt sonst auf eine direkte Verbindung zurück. Bei Verbindungsproblemen hinter einem Proxy bitte melden. |
 | Logs | `%LOCALAPPDATA%\BLPrintCompanion\logs\` (Zahnrad → „Protokolle öffnen“). Tokens werden geschwärzt. Logs werden 30 Tage aufbewahrt. |
 | IcedTea-Konfiguration | `%LOCALAPPDATA%\BLPrintCompanion\icedtea\` (wird bei jedem Start neu geschrieben) |
+| Windows SmartScreen warnt beim Setup („Unbekannter Herausgeber“) | Das Setup ist nur selbstsigniert. „Weitere Informationen“ → „Trotzdem ausführen“. Mit SignPath (siehe [Signieren](#signieren)) entfällt die Warnung. |
+| `.jnlp` öffnet sich nicht mit dem Companion | Rechtsklick → „Öffnen mit“ → „BL Print Companion“ → „Immer“. Windows lässt eine frühere Wahl des Benutzers nicht von Programmen überschreiben. |
 | Kein Update-Knopf, obwohl es ein Release gibt | Log prüfen. `REJECTED: … signature` bedeutet: Das Release ist nicht oder mit einem anderen Zertifikat signiert. |
 
 ---

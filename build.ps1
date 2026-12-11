@@ -3,7 +3,8 @@
     Build-Pipeline fuer BL Print Companion (portabel, kein Installer).
 
 .DESCRIPTION
-    Ergebnis: dist\BLPrintCompanion\ - ein Ordner, der direkt verteilt werden kann.
+    Ergebnis: dist\BLPrintCompanion\ - ein Ordner, der direkt verteilt werden kann,
+    und auf Wunsch dist\BLPrintCompanion-Setup.exe (Installation ohne Adminrechte).
 
       BLPrintCompanion\
         BLPrintCompanion.exe              Startet per Doppelklick (kein Admin noetig)
@@ -18,7 +19,10 @@
       - IcedTea-Web:   fest gepinnte Version mit fest hinterlegter Pruefsumme
 
 .PARAMETER Package
-    Iso | Zip | None | Ask (Standard: Ask = interaktive Abfrage)
+    Setup | Zip | Iso | None | Ask (Standard: Ask = interaktive Abfrage). Mehrere moeglich: -Package Setup,Zip
+    Setup: BLPrintCompanion-Setup.exe (Inno Setup 6, wird bei Bedarf geprueft heruntergeladen),
+           installiert ohne Adminrechte nach %LOCALAPPDATA%\Programs\BLPrintCompanion.
+    Zip:   Paket fuer die In-App-Updates (mit release.json).
 
 .PARAMETER UpdateRuntime
     Laedt die neueste Temurin-8-Version, auch wenn dependencies\jre8 bereits existiert.
@@ -41,14 +45,15 @@
 .EXAMPLE
     .\build.ps1                          # interaktiv
     .\build.ps1 -Package Zip             # ohne Rueckfragen, ZIP erzeugen
+    .\build.ps1 -Package Setup,Zip       # Setup.exe + ZIP (wie der Release-Workflow)
     .\build.ps1 -UpdateRuntime -Sign     # neuestes JDK 8 + signieren
     .\build.ps1 -Package Zip -LocalSettings   # Paket fuer die eigene Firma
 #>
 
 [CmdletBinding()]
 param(
-    [ValidateSet("Ask", "Iso", "Zip", "None")]
-    [string]$Package = "Ask",
+    [ValidateSet("Ask", "Setup", "Zip", "Iso", "None")]
+    [string[]]$Package = @("Ask"),
     [switch]$UpdateRuntime,
     [switch]$Sign,
     [string]$SignCert = "",
@@ -68,6 +73,11 @@ $IcedTeaVersion = "1.8.8"
 $IcedTeaUrl     = "https://github.com/AdoptOpenJDK/IcedTea-Web/releases/download/icedtea-web-$IcedTeaVersion/icedtea-web-$IcedTeaVersion.win.bin.zip"
 $IcedTeaSha256  = "058df8ed0f7dd782625912685148f0a75b3d2eccb0d7a90ecab6b917555ea580"
 $TemurinApi     = "https://api.adoptium.net/v3/assets/latest/8/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse"
+# Inno Setup (nur fuer -Package Setup), signiert von Pyrsys B.V. (Inno-Setup-Entwickler)
+$InnoVersion    = "6.7.4"
+$InnoUrl        = "https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe"
+$InnoSha256     = "a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c"
+$InnoSigner     = "O=Pyrsys B.V."
 $TimestampUrl   = "http://timestamp.digicert.com"   # RFC 3161; http ist hier ueblich, die Antwort ist selbst signiert
 
 # -- Pfade ---------------------------------------------------------------------
@@ -86,6 +96,8 @@ $OutDir       = Join-Path $DistDir "BLPrintCompanion"
 $DepsDir      = Join-Path $Root "dependencies"
 $Jre8Dir      = Join-Path $DepsDir "jre8"
 $IcedTeaDir   = Join-Path $DepsDir "icedtea"
+$InnoDir      = Join-Path $DepsDir "innosetup"
+$InnoScript   = Join-Path $Root "installer\BLPrintCompanion.iss"
 
 function Write-Step($text)  { Write-Host ""; Write-Host $text -ForegroundColor Yellow }
 function Write-Ok($text)    { Write-Host "  OK: $text" -ForegroundColor Green }
@@ -153,6 +165,38 @@ Write-Host ""
 Write-Host "  ==========================================" -ForegroundColor Cyan
 Write-Host "    BL Print Companion - Build"               -ForegroundColor Cyan
 Write-Host "  ==========================================" -ForegroundColor Cyan
+
+# Sucht Inno Setup >= 6.3 (ISCC.exe). Fehlt es, wird die gepinnte Version geprueft (SHA256 + Signatur)
+# heruntergeladen und ohne Adminrechte portabel nach dependencies\innosetup installiert.
+function Get-InnoCompiler {
+    $candidates = @(
+        (Join-Path $InnoDir "ISCC.exe"),
+        (Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"),
+        (Join-Path $env:ProgramFiles "Inno Setup 6\ISCC.exe"),
+        (Join-Path $env:LOCALAPPDATA "Programs\Inno Setup 6\ISCC.exe")
+    )
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path $c)) {
+            $v = [Version](Get-Item $c).VersionInfo.FileVersion.Split(' ')[0]
+            if ($v -ge [Version]"6.3") { Write-Ok "Inno Setup $v ($c)"; return $c }
+            Write-Info "Inno Setup $v ist zu alt (mind. 6.3): $c"
+        }
+    }
+    $installer = Join-Path $BuildDir "innosetup-$InnoVersion.exe"
+    Invoke-VerifiedDownload -Url $InnoUrl -Sha256 $InnoSha256 -OutFile $installer
+    $sig = Get-AuthenticodeSignature -FilePath $installer
+    if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notlike "*$InnoSigner*") {
+        throw "Signatur des Inno-Setup-Installers ungueltig: $($sig.Status) $($sig.SignerCertificate.Subject)"
+    }
+    Write-Ok "Signatur geprueft ($($sig.SignerCertificate.Subject))"
+    if (Test-Path $InnoDir) { Remove-Item $InnoDir -Recurse -Force }
+    $p = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList @(
+        "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/PORTABLE=1", "/DIR=`"$InnoDir`"")
+    $iscc = Join-Path $InnoDir "ISCC.exe"
+    if ($p.ExitCode -ne 0 -or -not (Test-Path $iscc)) { throw "Inno Setup konnte nicht installiert werden (Exit $($p.ExitCode))." }
+    Write-Ok "Inno Setup $InnoVersion portabel installiert ($InnoDir)"
+    return $iscc
+}
 
 # -- [1/6] Werkzeuge -----------------------------------------------------------
 Write-Step "[1/6] Pruefe Werkzeuge..."
@@ -346,22 +390,45 @@ if (-not ($Sign -or $SignCert)) {
 
 # -- [6/6] Paket -----------------------------------------------------------------
 Write-Step "[6/6] Distributionspaket..."
-if ($Package -eq "Ask") {
-    Write-Host "    [1] ISO  (Doppelklick oeffnet ein Laufwerk, App startet direkt daraus)" -ForegroundColor Cyan
-    Write-Host "    [2] ZIP  (Benutzer muss vor dem Start entpacken)" -ForegroundColor Gray
-    Write-Host "    [3] Keins" -ForegroundColor Gray
-    switch (Read-Host "  Auswahl (1/2/3, Enter = 1)") {
-        "2"     { $Package = "Zip" }
-        "3"     { $Package = "None" }
-        default { $Package = "Iso" }
+if ($Package -contains "Ask") {
+    Write-Host "    [1] Setup.exe  (Installation ohne Adminrechte, Desktop-Verknuepfung, .jnlp per Doppelklick)" -ForegroundColor Cyan
+    Write-Host "    [2] ZIP        (portabel, Benutzer muss vor dem Start entpacken)" -ForegroundColor Gray
+    Write-Host "    [3] ISO        (Doppelklick oeffnet ein Laufwerk; keine In-App-Updates)" -ForegroundColor Gray
+    Write-Host "    [4] Keins" -ForegroundColor Gray
+    switch (Read-Host "  Auswahl (1/2/3/4, Enter = 1)") {
+        "2"     { $Package = @("Zip") }
+        "3"     { $Package = @("Iso") }
+        "4"     { $Package = @("None") }
+        default { $Package = @("Setup") }
     }
 }
 
-$IsoPath = Join-Path $DistDir "BLPrintCompanion.iso"
-$ZipPath = Join-Path $DistDir "BLPrintCompanion.zip"
-if ((Test-Path $ZipPath) -and $Package -ne "Zip") { Remove-Item $ZipPath -Force }  # keine veralteten Pakete liegen lassen
+$IsoPath   = Join-Path $DistDir "BLPrintCompanion.iso"
+$ZipPath   = Join-Path $DistDir "BLPrintCompanion.zip"
+$SetupPath = Join-Path $DistDir "BLPrintCompanion-Setup.exe"
+# keine veralteten Pakete liegen lassen
+if ((Test-Path $ZipPath) -and $Package -notcontains "Zip") { Remove-Item $ZipPath -Force }
+if ((Test-Path $SetupPath) -and $Package -notcontains "Setup") { Remove-Item $SetupPath -Force }
 
-if ($Package -eq "Iso") {
+if ($Package -contains "Setup") {
+    $iscc = Get-InnoCompiler
+    if (Test-Path $SetupPath) { Remove-Item $SetupPath -Force }
+    $repoUrl = "https://github.com"
+    if ((Get-Content $SettingsFile -Raw) -match '"updateRepository"\s*:\s*"([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)"') {
+        $repoUrl = "https://github.com/$($Matches[1])"
+    }
+    & $iscc /Q "/DAppVersion=$Version" "/DSourceDir=$OutDir" "/DOutputDir=$DistDir" "/DRepoUrl=$repoUrl" $InnoScript
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $SetupPath)) { throw "Setup konnte nicht erstellt werden (ISCC Exit $LASTEXITCODE)." }
+    if ($SigningCert) {
+        $result = Set-AuthenticodeSignature -FilePath $SetupPath -Certificate $SigningCert -HashAlgorithm SHA256 `
+            -TimestampServer $TimestampUrl -IncludeChain Signer
+        if (-not $result.SignerCertificate) { throw "Signierung des Setups fehlgeschlagen: $($result.StatusMessage)" }
+    }
+    Write-Ok ("BLPrintCompanion-Setup.exe ({0} MB{1})" -f [math]::Round((Get-Item $SetupPath).Length / 1MB, 1),
+        $(if ($SigningCert) { ", signiert" } else { ", NICHT signiert" }))
+}
+
+if ($Package -contains "Iso") {
     if (Test-Path $IsoPath) {
         $mounted = Get-DiskImage -ImagePath $IsoPath -ErrorAction SilentlyContinue
         if ($mounted -and $mounted.Attached) { Dismount-DiskImage -ImagePath $IsoPath | Out-Null }
@@ -405,15 +472,15 @@ public static class IStreamHelper {
         [System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($o) | Out-Null
     }
     Write-Ok ("BLPrintCompanion.iso ({0} MB)" -f [math]::Round((Get-Item $IsoPath).Length / 1MB, 1))
-} elseif ($Package -eq "Zip") {
+}
+if ($Package -contains "Zip") {
     if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::CreateFromDirectory($OutDir, $ZipPath,
         [System.IO.Compression.CompressionLevel]::Optimal, $true)
     Write-Ok ("BLPrintCompanion.zip ({0} MB)" -f [math]::Round((Get-Item $ZipPath).Length / 1MB, 1))
-} else {
-    Write-Info "Uebersprungen."
 }
+if ($Package -contains "None") { Write-Info "Kein Paket." }
 
 # Update-Manifest fuer die In-App-Updates (nur zusammen mit dem ZIP sinnvoll)
 $ManifestPath = Join-Path $DistDir "release.json"
@@ -440,7 +507,7 @@ if ($LocalSettings -and (Test-Path $ZipPath)) {
 if ($SigningCert) { $SigningCert.Dispose() }
 
 # Pruefsummen fuer die Weitergabe
-$hashTargets = @($DistExe) + @($IsoPath, $ZipPath | Where-Object { Test-Path $_ })
+$hashTargets = @($DistExe) + @($SetupPath, $IsoPath, $ZipPath | Where-Object { Test-Path $_ })
 $hashLines = $hashTargets | ForEach-Object {
     "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $_ -Leaf)
 }
@@ -451,6 +518,7 @@ Write-Host "  ==========================================" -ForegroundColor Green
 Write-Host "    Build abgeschlossen ($Version)"            -ForegroundColor Green
 Write-Host "  ==========================================" -ForegroundColor Green
 Write-Host "    dist\BLPrintCompanion\    portabler Ordner" -ForegroundColor Cyan
+if (Test-Path $SetupPath) { Write-Host "    dist\BLPrintCompanion-Setup.exe  Installation ohne Adminrechte" -ForegroundColor Cyan }
 if (Test-Path $IsoPath) { Write-Host "    dist\BLPrintCompanion.iso" -ForegroundColor Cyan }
 if (Test-Path $ZipPath) { Write-Host "    dist\BLPrintCompanion.zip" -ForegroundColor Cyan }
 if (Test-Path $ManifestPath) { Write-Host "    dist\release.json         Update-Manifest" -ForegroundColor Cyan }
