@@ -177,7 +177,10 @@ function Get-InnoCompiler {
     )
     foreach ($c in $candidates) {
         if ($c -and (Test-Path $c)) {
-            $v = [Version](Get-Item $c).VersionInfo.FileVersion.Split(' ')[0]
+            # ISCC.exe traegt die Version je nach Ausgabe in FileVersion oder nur in ProductVersion
+            $vi = (Get-Item $c).VersionInfo
+            $v = [Version]::new([Math]::Max($vi.FileMajorPart, $vi.ProductMajorPart),
+                $(if ($vi.FileMajorPart -gt 0) { $vi.FileMinorPart } else { $vi.ProductMinorPart }))
             if ($v -ge [Version]"6.3") { Write-Ok "Inno Setup $v ($c)"; return $c }
             Write-Info "Inno Setup $v ist zu alt (mind. 6.3): $c"
         }
