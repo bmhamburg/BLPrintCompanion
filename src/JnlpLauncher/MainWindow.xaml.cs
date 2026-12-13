@@ -10,6 +10,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
@@ -40,6 +41,8 @@ namespace JnlpLauncher
 
         /// <summary>So lange wird nach dem Start auf eine sofortige Fehlermeldung gewartet.</summary>
         private static readonly TimeSpan StartupGrace = TimeSpan.FromSeconds(8);
+        /// <summary>So lange nach dem Start wird das Protokoll der Druckanwendung auf eine abgelehnte Anmeldung geprueft.</summary>
+        private static readonly TimeSpan SessionWatchTime = TimeSpan.FromMinutes(3);
         private const int MaxCapturedOutput = 64 * 1024;
         private const int MaxLoggedLines = 400;
 
@@ -531,8 +534,19 @@ namespace JnlpLauncher
                 var psi = _runtime.CreateStartInfo(staged, HostEnvironment(), file.Info);
                 _log.Info($"Exec: {psi.FileName} {string.Join(" ", psi.ArgumentList)}");
 
-                var output = new OutputCapture(_log);
+                // Abgelehnte Anmeldung (Sitzung abgelaufen) erkennen: in der Ausgabe und im
+                // Protokoll der Druckanwendung - Stand vor dem Start merken
+                var protocolFolder = SessionRejection.ProtocolFolder(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), file.Info.Environment);
+                var protocol = protocolFolder == null ? null : new SessionProtocolWatcher(protocolFolder);
                 var proc = new Process { StartInfo = psi };
+                var rejected = 0;
+                void LoginRejected(string source)
+                {
+                    if (Interlocked.Exchange(ref rejected, 1) == 0)
+                        Dispatcher.BeginInvoke(() => ShowSessionExpired(proc, source));
+                }
+                var output = new OutputCapture(_log, () => LoginRejected("output"));
                 proc.OutputDataReceived += (_, a) => output.Add(a.Data);
                 proc.ErrorDataReceived += (_, a) => output.Add(a.Data);
                 if (!proc.Start()) throw new InvalidOperationException("Java could not be started.");
@@ -543,7 +557,8 @@ namespace JnlpLauncher
                 var exitTask = proc.WaitForExitAsync();
                 var stagedForMonitor = staged;
                 staged = null; // ab hier loescht MonitorAsync
-                var monitor = MonitorAsync(proc, exitTask, output, stagedForMonitor);
+                var monitor = MonitorAsync(proc, exitTask, output, stagedForMonitor, () => Volatile.Read(ref rejected) == 1);
+                if (protocol != null) _ = WatchProtocolAsync(protocol, exitTask, () => LoginRejected("protocol"));
 
                 // Kurz warten: Ein Fehler beim Start (z.B. Netzwerk) kommt meist sofort
                 if (await Task.WhenAny(exitTask, Task.Delay(StartupGrace)) != exitTask)
@@ -592,8 +607,56 @@ namespace JnlpLauncher
             else _log.Warn($"JNLP could not be moved to the recycle bin: {error}");
         }
 
+        /// <summary>
+        /// Liest das Protokoll der Druckanwendung in den ersten Minuten mit (eDoc leitet seine Ausgabe
+        /// dorthin um, sobald es die Datei anlegen kann).
+        /// </summary>
+        private async Task WatchProtocolAsync(SessionProtocolWatcher protocol, Task exitTask, Action rejected)
+        {
+            var until = DateTime.UtcNow + SessionWatchTime;
+            try
+            {
+                while (DateTime.UtcNow < until)
+                {
+                    var exited = await Task.WhenAny(exitTask, Task.Delay(TimeSpan.FromSeconds(1.5))) == exitTask;
+                    if (await Task.Run(protocol.Poll)) { rejected(); return; }
+                    if (exited) return;
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Warn($"Reading the print application's protocol failed: {ex.Message}");
+            }
+        }
+
+        /// <summary>Server hat die Anmeldung abgelehnt: eDoc bleibt offen, laedt aber nichts.</summary>
+        private void ShowSessionExpired(Process proc, string source)
+        {
+            _log.Warn($"Print application: the ERP server rejected the sign-in (session expired or already used; seen in {source}).");
+            SetStatus(() => T("StatusSessionExpired"), StatusKind.Warning);
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+            ShowMessage(MessageKind.Warning, T("SessionExpiredTitle"), T("SessionExpired"),
+                primaryText: T("SessionExpiredClose"), primary: () => CloseRejectedApp(proc),
+                secondaryText: T("Ok"));
+        }
+
+        private void CloseRejectedApp(Process proc)
+        {
+            try
+            {
+                if (proc.HasExited) return;
+                proc.Kill(entireProcessTree: true);
+                _log.Info("Print application closed after the rejected sign-in.");
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+            {
+                _log.Warn($"Print application could not be closed: {ex.Message}");
+            }
+        }
+
         /// <summary>Wartet auf das Ende der Druckanwendung und wertet die Ausgabe aus.</summary>
-        private async Task MonitorAsync(Process proc, Task exitTask, OutputCapture output, string staged)
+        private async Task MonitorAsync(Process proc, Task exitTask, OutputCapture output, string staged, Func<bool> loginRejected)
         {
             try
             {
@@ -603,7 +666,11 @@ namespace JnlpLauncher
                 _log.Info($"Java exited (ExitCode={exitCode})");
 
                 var text = output.Text;
-                if (LaunchErrorTranslator.IndicatesFailure(text, exitCode))
+                if (loginRejected())
+                {
+                    // Schon gemeldet ("Sitzung abgelaufen"); kein zweiter, irrefuehrender Fehler
+                }
+                else if (LaunchErrorTranslator.IndicatesFailure(text, exitCode))
                 {
                     var (kind, firstLine) = LaunchErrorTranslator.Translate(text);
                     if (kind == LaunchErrorKind.None) kind = LaunchErrorKind.Other;
@@ -631,9 +698,14 @@ namespace JnlpLauncher
         {
             private readonly StringBuilder _sb = new();
             private readonly FileLogger _log;
+            private readonly Action? _loginRejected;
             private int _lines;
 
-            public OutputCapture(FileLogger log) => _log = log;
+            public OutputCapture(FileLogger log, Action? loginRejected = null)
+            {
+                _log = log;
+                _loginRejected = loginRejected;
+            }
 
             public void Add(string? line)
             {
@@ -645,6 +717,7 @@ namespace JnlpLauncher
                         _log.Warn("Deserialization blocked by the security filter: " + LaunchErrorTranslator.RedactUrls(line));
                     if (_sb.Length < MaxCapturedOutput) _sb.AppendLine(line);
                 }
+                if (SessionRejection.IsLoginRejected(line)) _loginRejected?.Invoke();
             }
 
             public string Text { get { lock (_sb) return _sb.ToString(); } }

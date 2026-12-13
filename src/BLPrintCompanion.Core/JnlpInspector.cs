@@ -30,8 +30,10 @@ namespace BLPrintCompanion.Core
     /// <param name="InitialHeap">initial-heap-size aus &lt;j2se&gt;, nur wenn gueltig (z.B. "300M").</param>
     /// <param name="MaxHeap">max-heap-size aus &lt;j2se&gt;, nur wenn gueltig.</param>
     /// <param name="PackEnabled">&lt;property name="jnlp.packEnabled" value="true"/&gt;: IcedTea-Web laedt die Jars als .pack.gz.</param>
+    /// <param name="Environment">&lt;property name="jnlp.environment"/&gt; (z.B. "Tailwind UAT"): Ordnername des eDoc-Protokolls.</param>
     public sealed record JnlpInfo(string Title, string Vendor, string Codebase, IReadOnlyList<Uri> Urls,
-        Uri? MainJar = null, string? InitialHeap = null, string? MaxHeap = null, bool PackEnabled = false);
+        Uri? MainJar = null, string? InitialHeap = null, string? MaxHeap = null, bool PackEnabled = false,
+        string? Environment = null);
 
     /// <summary>
     /// Ergebnis der Pruefung. <see cref="Content"/> ist eine aus dem geprueften Dokument NEU
@@ -214,9 +216,9 @@ namespace BLPrintCompanion.Core
             }
 
             var display = codebase != null ? CodebaseText(codebase) : urls[0].GetLeftPart(UriPartial.Authority);
-            var (mainJar, initialHeap, maxHeap, packEnabled) = ReadLaunchHints(root, codebase);
+            var (mainJar, initialHeap, maxHeap, packEnabled, environment) = ReadLaunchHints(root, codebase);
             return new JnlpCheckResult(JnlpVerdict.Trusted, string.Empty,
-                new JnlpInfo(title, vendor, display, urls, mainJar, initialHeap, maxHeap, packEnabled), Canonicalize(doc));
+                new JnlpInfo(title, vendor, display, urls, mainJar, initialHeap, maxHeap, packEnabled, environment), Canonicalize(doc));
         }
 
         /// <summary>Schreibt das gepruefte Dokument als UTF-8 ohne Kommentare, DTD und PIs.</summary>
@@ -237,7 +239,7 @@ namespace BLPrintCompanion.Core
 
         private static readonly Regex HeapRegex = new(@"^[1-9][0-9]{0,5}[kKmMgG]?$", RegexOptions.CultureInvariant);
 
-        private static (Uri? MainJar, string? InitialHeap, string? MaxHeap, bool PackEnabled) ReadLaunchHints(XElement root, Uri? codebase)
+        private static (Uri? MainJar, string? InitialHeap, string? MaxHeap, bool PackEnabled, string? Environment) ReadLaunchHints(XElement root, Uri? codebase)
         {
             var resources = root.Elements().Where(e => e.Name.LocalName == "resources" && Attr(e, "os") == null).ToList();
             var jars = resources.SelectMany(r => r.Elements()).Where(e => e.Name.LocalName == "jar").ToList();
@@ -258,11 +260,12 @@ namespace BLPrintCompanion.Core
                 var v = j2se == null ? null : Attr(j2se, name);
                 return v != null && HeapRegex.IsMatch(v) ? v : null;
             }
-            var packEnabled = resources.SelectMany(r => r.Elements())
-                .Any(e => e.Name.LocalName == "property"
-                          && Attr(e, "name") == "jnlp.packEnabled"
-                          && string.Equals(Attr(e, "value")?.Trim(), "true", StringComparison.OrdinalIgnoreCase));
-            return (mainJar, Heap("initial-heap-size"), Heap("max-heap-size"), packEnabled);
+            string? Property(string name) => resources.SelectMany(r => r.Elements())
+                .Where(e => e.Name.LocalName == "property" && Attr(e, "name") == name)
+                .Select(e => Attr(e, "value")?.Trim())
+                .FirstOrDefault();
+            var packEnabled = string.Equals(Property("jnlp.packEnabled"), "true", StringComparison.OrdinalIgnoreCase);
+            return (mainJar, Heap("initial-heap-size"), Heap("max-heap-size"), packEnabled, Property("jnlp.environment"));
         }
 
         private static string CodebaseText(Uri? codebase) => codebase == null ? "?" : Redact(codebase.ToString());

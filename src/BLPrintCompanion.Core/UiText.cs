@@ -114,6 +114,10 @@ namespace BLPrintCompanion.Core
                     ["LaunchErrorDownload"] = "Die Programmdateien konnten nicht vom Server geladen werden (Verbindung oder Zertifikat). Details stehen im Protokoll.",
                     ["PublisherFailed"] = "Der Herausgeber der Druckanwendung konnte nicht geprüft werden:\n{0}\n\nBitte Netzwerk bzw. VPN prüfen und erneut versuchen.",
                     ["PublisherBlocked"] = "Der Web-Filter Ihrer Firma ({1}) hat den Download der Druckanwendung gesperrt:\n{0}\n\nBitte die IT bitten, den ERP-Server in {1} freizugeben.",
+                    ["SessionExpiredTitle"] = "Sitzung abgelaufen",
+                    ["SessionExpired"] = "Der ERP-Server hat die Anmeldung der Druckanwendung abgelehnt. Meist ist die Sitzung in der BL-Datei abgelaufen – sie gilt nur kurze Zeit.\n\nDie Druckanwendung ist zwar geöffnet, lädt aber kein Dokument. Bitte im ERP erneut drucken und die neue Datei sofort öffnen.",
+                    ["SessionExpiredClose"] = "Druckanwendung beenden",
+                    ["StatusSessionExpired"] = "Sitzung abgelaufen – bitte im ERP erneut drucken",
 
                     // Ersteinrichtung
                     ["SetupTitle"] = "ERP-Server einrichten",
@@ -297,6 +301,10 @@ namespace BLPrintCompanion.Core
                     ["LaunchErrorDownload"] = "The program files could not be downloaded from the server (connection or certificate). See the log for details.",
                     ["PublisherFailed"] = "The publisher of the print application could not be checked:\n{0}\n\nPlease check your network or VPN and try again.",
                     ["PublisherBlocked"] = "Your company's web filter ({1}) blocked the download of the print application:\n{0}\n\nPlease ask IT to allow the ERP server in {1}.",
+                    ["SessionExpiredTitle"] = "Session expired",
+                    ["SessionExpired"] = "The ERP server rejected the print application’s sign-in. Usually the session in the BL file has expired – it is only valid for a short time.\n\nThe print application is open but will not load a document. Please print again in the ERP and open the new file right away.",
+                    ["SessionExpiredClose"] = "Close print application",
+                    ["StatusSessionExpired"] = "Session expired – please print again in the ERP",
 
                     ["SetupTitle"] = "Set up ERP servers",
                     ["SetupSubtitle"] = "Needed only once",
@@ -477,6 +485,10 @@ namespace BLPrintCompanion.Core
                     ["LaunchErrorDownload"] = "Les fichiers du programme n’ont pas pu être téléchargés depuis le serveur (connexion ou certificat). Détails dans le journal.",
                     ["PublisherFailed"] = "L’éditeur de l’application d’impression n’a pas pu être vérifié :\n{0}\n\nVeuillez vérifier le réseau ou le VPN et réessayer.",
                     ["PublisherBlocked"] = "Le filtre web de votre entreprise ({1}) a bloqué le téléchargement de l’application d’impression :\n{0}\n\nVeuillez demander au service informatique d’autoriser le serveur ERP dans {1}.",
+                    ["SessionExpiredTitle"] = "Session expirée",
+                    ["SessionExpired"] = "Le serveur ERP a refusé la connexion de l’application d’impression. En général, la session du fichier BL a expiré – elle n’est valable que peu de temps.\n\nL’application d’impression est ouverte mais ne chargera aucun document. Veuillez relancer l’impression dans l’ERP et ouvrir le nouveau fichier immédiatement.",
+                    ["SessionExpiredClose"] = "Fermer l’application d’impression",
+                    ["StatusSessionExpired"] = "Session expirée – veuillez relancer l’impression dans l’ERP",
 
                     ["SetupTitle"] = "Configurer les serveurs ERP",
                     ["SetupSubtitle"] = "Nécessaire une seule fois",

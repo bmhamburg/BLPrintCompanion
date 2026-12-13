@@ -62,6 +62,16 @@ namespace BLPrintCompanion.Core.Tests
         }
 
         [Fact]
+        public void Environment_property_is_read()
+        {
+            var xml = Valid.Replace("</resources>",
+                "<property name=\"jnlp.environment\" value=\" Tailwind UAT \"/></resources>");
+            var r = Check(xml);
+            Assert.Equal("Tailwind UAT", r.Info!.Environment);
+            Assert.Null(Check(Valid).Info!.Environment);
+        }
+
+        [Fact]
         public void Homepage_and_j2se_links_are_not_checked()
         {
             // homepage zeigt auf fremden Host, j2se auf http -> trotzdem Trusted
