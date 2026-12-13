@@ -45,7 +45,11 @@ namespace BLPrintCompanion.Core.Updates
         }
 
         /// <summary>Entpackt das Paket und gibt den Ordner zurueck, der BLPrintCompanion.exe enthaelt.</summary>
-        public static string Extract(string zipPath, string appDir)
+        /// <param name="appOnly">
+        /// Programmpaket ohne Java-Laufzeit: engine_room\runtime darf fehlen und bleibt dann wie installiert
+        /// (<see cref="Apply"/> ersetzt nur, was im Paket steht). Die installierte Laufzeit muss vorhanden sein.
+        /// </param>
+        public static string Extract(string zipPath, string appDir, bool appOnly = false)
         {
             var staging = Path.Combine(appDir, StagingDirName);
             if (Directory.Exists(staging)) DeleteEntry(staging);
@@ -58,12 +62,14 @@ namespace BLPrintCompanion.Core.Updates
                 ? staging
                 : Directory.GetDirectories(staging).FirstOrDefault(d => File.Exists(Path.Combine(d, ExeName)));
 
-            if (root == null
-                || !File.Exists(Path.Combine(root, ExeName))
-                || !Directory.Exists(Path.Combine(root, "engine_room", "runtime")))
-            {
-                throw new UpdateException("Update package is incomplete (BLPrintCompanion.exe or engine_room\\runtime missing).");
-            }
+            if (root == null || !File.Exists(Path.Combine(root, ExeName)))
+                throw new UpdateException("Update package is incomplete (BLPrintCompanion.exe missing).");
+
+            var runtimeInPackage = Directory.Exists(Path.Combine(root, "engine_room", "runtime"));
+            if (!appOnly && !runtimeInPackage)
+                throw new UpdateException("Update package is incomplete (engine_room\\runtime missing).");
+            if (appOnly && !runtimeInPackage && !Directory.Exists(Path.Combine(appDir, "engine_room", "runtime")))
+                throw new UpdateException("The program package needs the installed Java runtime, which is missing.");
             return root;
         }
 

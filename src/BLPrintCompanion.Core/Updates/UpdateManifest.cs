@@ -6,8 +6,14 @@ using System.Text.RegularExpressions;
 
 namespace BLPrintCompanion.Core.Updates
 {
+    /// <summary>Ein herunterladbares Paket eines Releases.</summary>
+    /// <param name="AppOnly">true: nur Programmdateien, die Java-Laufzeit (engine_room\runtime) bleibt wie installiert.</param>
+    public sealed record UpdatePackage(string Asset, string Sha256, bool AppOnly);
+
     /// <summary>
     /// Inhalt von <c>release.json</c>, das jedem GitHub-Release beiliegt (erzeugt von build.ps1).
+    /// <see cref="AppAsset"/>/<see cref="AppSha256"/> sind optional: ein kleineres Paket ohne Java-Laufzeit
+    /// fuer Installationen, deren Laufzeit bereits dem Release entspricht.
     /// </summary>
     public sealed record UpdateManifest(
         Version Version,
@@ -16,7 +22,9 @@ namespace BLPrintCompanion.Core.Updates
         string Sha256,
         string? Temurin,
         string? IcedTea,
-        string? Commit)
+        string? Commit,
+        string? AppAsset = null,
+        string? AppSha256 = null)
     {
         public const string FileName = "release.json";
         public const string SignatureFileName = "release.json.sig";
@@ -54,13 +62,45 @@ namespace BLPrintCompanion.Core.Updates
                 if (!Hex64.IsMatch(sha))
                     throw new UpdateException("release.json: 'sha256' is not a SHA-256 hash.");
 
+                // Kleineres Paket ohne Java-Laufzeit: nur vollstaendig und gueltig, sonst ignorieren
+                var appAsset = Opt("appAsset")?.Trim();
+                var appSha = Opt("appSha256")?.Trim();
+                if (appAsset != null || appSha != null)
+                {
+                    if (appAsset == null || appSha == null)
+                        throw new UpdateException("release.json: 'appAsset' and 'appSha256' must be given together.");
+                    if (!SafeName.IsMatch(appAsset) || appAsset.Contains("..") || !appAsset.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                        throw new UpdateException("release.json: 'appAsset' must be a plain .zip file name.");
+                    if (!Hex64.IsMatch(appSha))
+                        throw new UpdateException("release.json: 'appSha256' is not a SHA-256 hash.");
+                }
+
                 return new UpdateManifest(version, tag, asset, sha.ToLowerInvariant(),
-                    Opt("temurin"), Opt("icedtea"), Opt("commit"));
+                    Opt("temurin"), Opt("icedtea"), Opt("commit"), appAsset, appSha?.ToLowerInvariant());
             }
             catch (JsonException ex)
             {
                 throw new UpdateException("release.json is not valid JSON: " + ex.Message, ex);
             }
+        }
+
+        /// <summary>Das vollstaendige Paket (Programm und Java-Laufzeit).</summary>
+        public UpdatePackage FullPackage => new(Asset, Sha256, AppOnly: false);
+
+        /// <summary>
+        /// Waehlt das Paket fuer eine Installation: das kleinere Programmpaket nur, wenn es angeboten wird und
+        /// die installierte Laufzeit (Temurin und IcedTea-Web) genau der des Releases entspricht.
+        /// Fehlt eine Angabe oder weicht sie ab (auch: veraltete oder unvollstaendige Laufzeit), das volle Paket.
+        /// </summary>
+        public UpdatePackage SelectPackage(string? installedTemurin, string? installedIcedTea)
+        {
+            static bool Same(string? a, string? b) =>
+                !string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b)
+                && string.Equals(a.Trim(), b.Trim(), StringComparison.Ordinal);
+
+            return AppAsset != null && AppSha256 != null && Same(Temurin, installedTemurin) && Same(IcedTea, installedIcedTea)
+                ? new UpdatePackage(AppAsset, AppSha256, AppOnly: true)
+                : FullPackage;
         }
 
         /// <summary>

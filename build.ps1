@@ -22,7 +22,8 @@
     Setup | Zip | Iso | None | Ask (Standard: Ask = interaktive Abfrage). Mehrere moeglich: -Package Setup,Zip
     Setup: BLPrintCompanion-Setup.exe (Inno Setup 6, wird bei Bedarf geprueft heruntergeladen),
            installiert ohne Adminrechte nach %LOCALAPPDATA%\Programs\BLPrintCompanion.
-    Zip:   Paket fuer die In-App-Updates (mit release.json).
+    Zip:   Paket fuer die In-App-Updates (mit release.json), dazu BLPrintCompanion-app.zip ohne
+           Java-Laufzeit fuer Installationen, deren Laufzeit bereits dem Release entspricht.
 
 .PARAMETER UpdateRuntime
     Laedt die neueste Temurin-8-Version, auch wenn dependencies\jre8 bereits existiert.
@@ -399,9 +400,11 @@ if ($Package -contains "Ask") {
 
 $IsoPath   = Join-Path $DistDir "BLPrintCompanion.iso"
 $ZipPath   = Join-Path $DistDir "BLPrintCompanion.zip"
+$AppZipPath = Join-Path $DistDir "BLPrintCompanion-app.zip"
 $SetupPath = Join-Path $DistDir "BLPrintCompanion-Setup.exe"
 # keine veralteten Pakete liegen lassen
 if ((Test-Path $ZipPath) -and $Package -notcontains "Zip") { Remove-Item $ZipPath -Force }
+if ((Test-Path $AppZipPath) -and $Package -notcontains "Zip") { Remove-Item $AppZipPath -Force }
 if ((Test-Path $SetupPath) -and $Package -notcontains "Setup") { Remove-Item $SetupPath -Force }
 
 if ($Package -contains "Setup") {
@@ -473,6 +476,24 @@ if ($Package -contains "Zip") {
     [System.IO.Compression.ZipFile]::CreateFromDirectory($OutDir, $ZipPath,
         [System.IO.Compression.CompressionLevel]::Optimal, $true)
     Write-Ok ("BLPrintCompanion.zip ({0} MB)" -f [math]::Round((Get-Item $ZipPath).Length / 1MB, 1))
+
+    # Kleineres Programmpaket fuer In-App-Updates: alles ausser engine_room\runtime (Java-Laufzeit).
+    # Gleicher Aufbau wie das volle Paket (Stammordner BLPrintCompanion\).
+    if (Test-Path $AppZipPath) { Remove-Item $AppZipPath -Force }
+    Add-Type -AssemblyName System.IO.Compression
+    $runtimePrefix = (Join-Path $OutDir "engine_room\runtime") + "\"
+    $rootName = Split-Path $OutDir -Leaf
+    $appZip = [System.IO.Compression.ZipFile]::Open($AppZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        Get-ChildItem $OutDir -Recurse -File -Force |
+            Where-Object { -not $_.FullName.StartsWith($runtimePrefix, [StringComparison]::OrdinalIgnoreCase) } |
+            ForEach-Object {
+                $entry = $rootName + "/" + $_.FullName.Substring($OutDir.Length).TrimStart('\').Replace('\', '/')
+                [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($appZip, $_.FullName, $entry,
+                    [System.IO.Compression.CompressionLevel]::Optimal)
+            }
+    } finally { $appZip.Dispose() }
+    Write-Ok ("BLPrintCompanion-app.zip ({0} MB, ohne Java-Laufzeit)" -f [math]::Round((Get-Item $AppZipPath).Length / 1MB, 1))
 }
 if ($Package -contains "None") { Write-Info "Kein Paket." }
 
@@ -494,6 +515,11 @@ if ($LocalSettings -and (Test-Path $ZipPath)) {
         commit    = $commit
         published = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     }
+    if (Test-Path $AppZipPath) {
+        # Nur nutzbar, wenn temurin/icedtea oben genau der installierten Laufzeit entsprechen (prueft die App)
+        $manifest.appAsset  = "BLPrintCompanion-app.zip"
+        $manifest.appSha256 = (Get-FileHash $AppZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
     Write-ReleaseManifest -Path $ManifestPath -Data $manifest -SigningCert $SigningCert
     if ($SigningCert) { Write-Ok "release.json + release.json.sig (signiert)" }
     else { Write-Warn "release.json ist NICHT signiert (ohne -Sign). Signierte Installationen lehnen dieses Update ab." }
@@ -501,7 +527,7 @@ if ($LocalSettings -and (Test-Path $ZipPath)) {
 if ($SigningCert) { $SigningCert.Dispose() }
 
 # Pruefsummen fuer die Weitergabe
-$hashTargets = @($DistExe) + @($SetupPath, $IsoPath, $ZipPath | Where-Object { Test-Path $_ })
+$hashTargets = @($DistExe) + @($SetupPath, $IsoPath, $ZipPath, $AppZipPath | Where-Object { Test-Path $_ })
 $hashLines = $hashTargets | ForEach-Object {
     "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $_ -Leaf)
 }
@@ -515,6 +541,7 @@ Write-Host "    dist\BLPrintCompanion\    portabler Ordner" -ForegroundColor Cya
 if (Test-Path $SetupPath) { Write-Host "    dist\BLPrintCompanion-Setup.exe  Installation ohne Adminrechte" -ForegroundColor Cyan }
 if (Test-Path $IsoPath) { Write-Host "    dist\BLPrintCompanion.iso" -ForegroundColor Cyan }
 if (Test-Path $ZipPath) { Write-Host "    dist\BLPrintCompanion.zip" -ForegroundColor Cyan }
+if (Test-Path $AppZipPath) { Write-Host "    dist\BLPrintCompanion-app.zip  Programm-Update ohne Java" -ForegroundColor Cyan }
 if (Test-Path $ManifestPath) { Write-Host "    dist\release.json         Update-Manifest" -ForegroundColor Cyan }
 Write-Host "    dist\SHA256SUMS.txt       Pruefsummen" -ForegroundColor Cyan
 Write-Host ""

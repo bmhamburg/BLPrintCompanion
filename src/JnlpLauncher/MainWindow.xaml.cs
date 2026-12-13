@@ -59,6 +59,9 @@ namespace JnlpLauncher
         private bool _busy;               // Start wird vorbereitet oder Update laeuft
         private int _runningApps;         // laufende Druckanwendungen
         private string? _fileAwaitingSetup;
+        private string? _launchOnOpenPath;  // per Doppelklick geoeffnete Datei: einmal direkt starten
+        private IReadOnlyList<DiagnosticResult>? _diagResults;
+        private bool _diagRunning;
         private UpdateCheckResult? _update;
         private bool _versionsLoaded;
 
@@ -76,6 +79,7 @@ namespace JnlpLauncher
         {
             InitializeComponent();
             _initialFile = initialFile;
+            _launchOnOpenPath = string.IsNullOrWhiteSpace(initialFile) ? null : initialFile;
             _runtime = new IcedTeaRuntime(System.IO.Path.Combine(App.AppDir, "engine_room", "runtime"), App.DataDir);
 
             _log.Info($"=== {ProductName} v{AppVersion} started ===");
@@ -249,6 +253,15 @@ namespace JnlpLauncher
             TxtSecApp.Text = T("SecApp");
             TxtAppVersion.Text = TF("AppVersion", AppVersion);
             TxtOpenLogs.Text = T("OpenLogs");
+            TxtLaunchOnOpen.Text = T("LaunchOnOpen");
+            TxtLaunchOnOpenHint.Text = T("LaunchOnOpenHint");
+            System.Windows.Automation.AutomationProperties.SetName(ChkLaunchOnOpen, T("LaunchOnOpen"));
+            TxtSecDiagnostics.Text = T("SecDiagnostics");
+            TxtDiagIntro.Text = T("DiagIntro");
+            TxtDiagRun.Text = _diagRunning ? T("DiagRunning") : T("DiagRun");
+            TxtDiagCopy.Text = T("DiagCopy");
+            if (TxtDiagFeedback.Visibility == Visibility.Visible) TxtDiagFeedback.Text = T("DiagCopied");
+            RenderDiagnostics();
             TxtRecycleJnlp.Text = T("RecycleJnlp");
             TxtRecycleJnlpHint.Text = T("RecycleJnlpHint");
             System.Windows.Automation.AutomationProperties.SetName(ChkRecycleJnlp, T("RecycleJnlp"));
@@ -398,6 +411,17 @@ namespace JnlpLauncher
             RenderSelection();
             UpdateControls();
             if (result.IsTrusted) BtnLaunch.Focus();
+
+            // Per Doppelklick geoeffnet (Programmargument) und freigegeben: direkt drucken. Nur einmal,
+            // nur fuer genau diese Datei; im Fenster abgelegte oder ausgewaehlte Dateien starten nie von selbst.
+            var openedByDoubleClick = _launchOnOpenPath != null && string.Equals(path, _launchOnOpenPath, StringComparison.OrdinalIgnoreCase);
+            _launchOnOpenPath = null;
+            if (openedByDoubleClick && result.IsTrusted && _runtimeReady && !_busy
+                && UserPreferences.Load(PreferencesFile).LaunchOnOpen != false)
+            {
+                _log.Info("Opened by double-click: starting directly");
+                _ = LaunchAsync();
+            }
         }
 
         private void RenderSelection()
@@ -471,7 +495,9 @@ namespace JnlpLauncher
         // Start der Druckanwendung
         // ==================================================================
 
-        private async void BtnLaunch_Click(object sender, RoutedEventArgs e)
+        private async void BtnLaunch_Click(object sender, RoutedEventArgs e) => await LaunchAsync();
+
+        private async Task LaunchAsync()
         {
             var file = _checked;
             var sourcePath = _selectedPath;
@@ -786,7 +812,10 @@ namespace JnlpLauncher
         private void ShowSettings()
         {
             RenderServerList();
-            ChkRecycleJnlp.IsChecked = UserPreferences.Load(PreferencesFile).RecycleJnlpAfterLaunch != false;
+            var prefs = UserPreferences.Load(PreferencesFile);
+            ChkRecycleJnlp.IsChecked = prefs.RecycleJnlpAfterLaunch != false;
+            ChkLaunchOnOpen.IsChecked = prefs.LaunchOnOpen != false;
+            TxtDiagFeedback.Visibility = Visibility.Collapsed;
             BuildLicenseLinks();
             ShowSheet(SettingsSheet);
             BtnSettingsClose.Focus();
@@ -795,19 +824,147 @@ namespace JnlpLauncher
 
         /// <summary>Schalter in den Einstellungen: nur Benutzerklicks speichern (kein Checked-Ereignis beim Anzeigen).</summary>
         private void ChkRecycleJnlp_Click(object sender, RoutedEventArgs e)
+            => SaveToggle(ChkRecycleJnlp, (p, on) => p.RecycleJnlpAfterLaunch = on, "move JNLP to the recycle bin after start");
+
+        private void ChkLaunchOnOpen_Click(object sender, RoutedEventArgs e)
+            => SaveToggle(ChkLaunchOnOpen, (p, on) => p.LaunchOnOpen = on, "print right away when opened by double-click");
+
+        /// <summary>Schalter in den Einstellungen: nur Benutzerklicks speichern; bei Fehler zuruecksetzen.</summary>
+        private void SaveToggle(CheckBox toggle, Action<UserPreferences, bool> apply, string name)
         {
-            var on = ChkRecycleJnlp.IsChecked == true;
+            var on = toggle.IsChecked == true;
             try
             {
                 var prefs = UserPreferences.Load(PreferencesFile);
-                prefs.RecycleJnlpAfterLaunch = on;
+                apply(prefs, on);
                 prefs.Save(PreferencesFile);
-                _log.Info($"Setting changed: move JNLP to the recycle bin after start = {on}");
+                _log.Info($"Setting changed: {name} = {on}");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _log.Warn($"Preferences not saved: {ex.Message}");
-                ChkRecycleJnlp.IsChecked = !on;
+                toggle.IsChecked = !on;
+            }
+        }
+
+        // ==================================================================
+        // Diagnose: Verbindungstest und Support-Bericht
+        // ==================================================================
+
+        private async void BtnDiagRun_Click(object sender, RoutedEventArgs e) => await RunDiagnosticsAsync();
+
+        private async Task<IReadOnlyList<DiagnosticResult>> RunDiagnosticsAsync()
+        {
+            if (_diagRunning) return _diagResults ?? Array.Empty<DiagnosticResult>();
+            _diagRunning = true;
+            BtnDiagRun.IsEnabled = BtnDiagCopy.IsEnabled = false;
+            TxtDiagRun.Text = T("DiagRunning");
+            TxtDiagFeedback.Visibility = Visibility.Collapsed;
+            _log.Info("Diagnostics started");
+
+            var results = new List<DiagnosticResult>();
+            try
+            {
+                results.AddRange(await Task.Run(() => ConnectionDiagnostics.CheckRuntime(_runtime)));
+
+                var (hosts, wildcards) = ConnectionDiagnostics.SplitHosts(_settings?.TrustedHosts ?? Array.Empty<string>());
+                if (hosts.Count == 0 && wildcards.Count == 0)
+                    results.Add(new DiagnosticResult(CheckKind.Connection, "-", CheckState.Skipped, "DiagNoServers"));
+
+                // Server parallel pruefen, damit ein nicht erreichbarer Server die anderen nicht aufhaelt
+                async Task<IReadOnlyList<DiagnosticResult>> Check(string host)
+                {
+                    try { return await ConnectionDiagnostics.CheckHostAsync(host, ConnectionDiagnostics.DefaultTimeout); }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        return new[] { new DiagnosticResult(CheckKind.Connection, host, CheckState.Failed, "DiagConnectFailed", ex.Message) };
+                    }
+                }
+                foreach (var hostResults in await Task.WhenAll(hosts.Select(Check)))
+                    results.AddRange(hostResults);
+                results.AddRange(wildcards.Select(w => new DiagnosticResult(CheckKind.Connection, w, CheckState.Skipped, "DiagWildcard")));
+
+                // Ist eine freigegebene BL-Datei geladen: auch deren Druckanwendung (Haupt-Jar) pruefen
+                if (_checked is { IsTrusted: true, Info.MainJar: { } mainJar } && _settings != null)
+                    results.Add(await ConnectionDiagnostics.CheckPublisherAsync(JarHttp, mainJar, _settings));
+            }
+            finally
+            {
+                _diagRunning = false;
+                BtnDiagRun.IsEnabled = BtnDiagCopy.IsEnabled = true;
+                TxtDiagRun.Text = T("DiagRun");
+            }
+
+            foreach (var r in results)
+                _log.Info($"Diagnostics: {SupportReport.StateTag(r.State).Trim()} {r.Kind} {r.Subject}: {r.Format("en")}");
+            _diagResults = results;
+            RenderDiagnostics();
+            return results;
+        }
+
+        private void RenderDiagnostics()
+        {
+            DiagResults.Children.Clear();
+            if (_diagResults == null) return;
+            foreach (var r in _diagResults)
+            {
+                var (icon, brush) = r.State switch
+                {
+                    CheckState.Ok => ("IconCheck", "SuccessText"),
+                    CheckState.Warning => ("IconWarning", "WarningText"),
+                    CheckState.Failed => ("IconError", "DangerText"),
+                    _ => ("IconInfo", "TextTertiary"),
+                };
+                var mark = new System.Windows.Shapes.Path { Style = (Style)FindResource("Icon"), Data = (Geometry)FindResource(icon), Width = 16, Height = 16,
+                                      VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 10, 0) };
+                mark.SetResourceReference(Shape.StrokeProperty, brush);
+
+                var title = new TextBlock { Style = (Style)FindResource("BodyText"), FontSize = 13, TextWrapping = TextWrapping.Wrap,
+                                            Text = $"{T("DiagKind" + r.Kind)} · {r.Subject}" };
+                var message = new TextBlock { Style = (Style)FindResource("CaptionText"), TextWrapping = TextWrapping.Wrap,
+                                              LineHeight = 18, Margin = new Thickness(0, 2, 0, 0), Text = r.Format(_lang) };
+                var text = new StackPanel();
+                text.Children.Add(title);
+                text.Children.Add(message);
+
+                var row = new Grid { Margin = new Thickness(0, 12, 0, 0) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                Grid.SetColumn(text, 1);
+                row.Children.Add(mark);
+                row.Children.Add(text);
+                AutomationProperties.SetName(row, $"{title.Text}: {message.Text}");
+                DiagResults.Children.Add(row);
+            }
+        }
+
+        private async void BtnDiagCopy_Click(object sender, RoutedEventArgs e)
+        {
+            var results = _diagResults ?? await RunDiagnosticsAsync();
+            var info = new SupportInfo(
+                AppVersion,
+                _lang,
+                $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})",
+                App.AppDir,
+                RuntimeVersions.ReadInstalledJreVersion(_runtime.JreDir),
+                RuntimeVersions.ReadInstalledIcedTeaVersion(_runtime.IcedTeaDir),
+                _update == null ? "not checked yet" : $"{_update.Status} {_update.Manifest?.Version} {_update.Detail}".Trim(),
+                _settings?.TrustedHosts ?? Array.Empty<string>(),
+                _settings?.IsManaged == true);
+            var report = SupportReport.Build(info, results, SupportReport.ReadLogTail(_log.FilePath),
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), DateTimeOffset.Now);
+            try
+            {
+                Clipboard.SetText(report);
+                TxtDiagFeedback.Text = T("DiagCopied");
+                TxtDiagFeedback.Visibility = Visibility.Visible;
+                _log.Info($"Support report copied ({report.Length} characters)");
+            }
+            catch (System.Runtime.InteropServices.COMException ex)
+            {
+                // Zwischenablage gerade von einem anderen Programm belegt
+                _log.Warn($"Clipboard not available: {ex.Message}");
+                ShowMessage(MessageKind.Warning, T("SecDiagnostics"), ex.Message);
             }
         }
 
@@ -1005,13 +1162,34 @@ namespace JnlpLauncher
             {
                 var progress = new Progress<double>(p => SetStatus(() => TF("UpdateDownloading", p), StatusKind.Busy));
                 SetStatus(() => TF("UpdateDownloading", 0d), StatusKind.Busy);
-                var zip = await client.DownloadAsync(manifest, System.IO.Path.Combine(App.DataDir, "updates"), progress);
+                var updatesDir = System.IO.Path.Combine(App.DataDir, "updates");
+
+                // Gleiche Java-Laufzeit wie im Release: nur das kleinere Programmpaket laden
+                var installedJava = RuntimeVersions.ReadInstalledJreVersion(_runtime.JreDir);
+                var installedIcedTea = RuntimeVersions.ReadInstalledIcedTeaVersion(_runtime.IcedTeaDir);
+                var package = manifest.SelectPackage(installedJava, installedIcedTea);
+                _log.Info(package.AppOnly
+                    ? $"Update: program package {package.Asset} (Java {installedJava} / IcedTea-Web {installedIcedTea} unchanged)"
+                    : $"Update: full package {package.Asset} (installed Java {installedJava ?? "?"} / IcedTea-Web {installedIcedTea ?? "?"}, release {manifest.Temurin ?? "?"} / {manifest.IcedTea ?? "?"})");
+
+                string zip;
+                try
+                {
+                    zip = await client.DownloadAsync(manifest, package, updatesDir, progress);
+                }
+                catch (Exception ex) when (package.AppOnly && ex is HttpRequestException or UpdateException)
+                {
+                    _log.Warn($"Program package failed ({ex.Message}) - using the full package");
+                    package = manifest.FullPackage;
+                    zip = await client.DownloadAsync(manifest, package, updatesDir, progress);
+                }
                 _log.Info($"Update downloaded and verified: {zip}");
 
                 SetStatus(() => T("UpdateInstalling"), StatusKind.Busy);
+                var appOnly = package.AppOnly;
                 await Task.Run(() =>
                 {
-                    var root = UpdateInstaller.Extract(zip, App.AppDir);
+                    var root = UpdateInstaller.Extract(zip, App.AppDir, appOnly);
                     UpdateInstaller.Apply(root, App.AppDir, m => _log.Info(m));
                 });
                 try { File.Delete(zip); } catch (IOException) { }

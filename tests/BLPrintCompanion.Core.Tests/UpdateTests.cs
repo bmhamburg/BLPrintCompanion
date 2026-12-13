@@ -312,5 +312,105 @@ namespace BLPrintCompanion.Core.Tests
                 c.DownloadAsync(UpdateManifest.Parse(Manifest(sha: new string('b', 64))), dir));
             Assert.Empty(Directory.Exists(dir) ? Directory.GetFiles(dir) : Array.Empty<string>());
         }
+
+        // ---------------- Kleineres Programmpaket (ohne Java-Laufzeit) ----------------
+
+        private static byte[] ManifestWithApp(string appAsset = "BLPrintCompanion-app.zip", string? appSha = null, string temurin = "1.8.0_514")
+            => Encoding.UTF8.GetBytes($@"{{""version"":""2026.12.18.7"",""tag"":""v2026.12.18.7"",""asset"":""BLPrintCompanion.zip"",""sha256"":""{new string('a', 64)}"",""temurin"":""{temurin}"",""icedtea"":""1.8.8"",""appAsset"":""{appAsset}"",""appSha256"":""{appSha ?? new string('c', 64)}""}}");
+
+        [Fact]
+        public void App_package_is_parsed_and_old_manifests_still_work()
+        {
+            var m = UpdateManifest.Parse(ManifestWithApp());
+            Assert.Equal("BLPrintCompanion-app.zip", m.AppAsset);
+            Assert.Equal(new string('c', 64), m.AppSha256);
+            Assert.Null(UpdateManifest.Parse(Manifest()).AppAsset);
+        }
+
+        [Theory]
+        [InlineData("../app.zip", null)]
+        [InlineData("app.exe", null)]
+        [InlineData("app.zip", "not-a-hash")]
+        public void Invalid_app_package_is_rejected(string appAsset, string? appSha)
+            => Assert.Throws<UpdateException>(() => UpdateManifest.Parse(ManifestWithApp(appAsset, appSha)));
+
+        [Fact]
+        public void App_package_without_hash_is_rejected()
+            => Assert.Throws<UpdateException>(() => UpdateManifest.Parse(Encoding.UTF8.GetBytes(
+                $@"{{""version"":""1.0"",""tag"":""v1.0"",""asset"":""a.zip"",""sha256"":""{new string('a', 64)}"",""appAsset"":""b.zip""}}")));
+
+        [Theory]
+        [InlineData("1.8.0_514", "1.8.8", true)]    // gleiche Laufzeit -> kleines Paket
+        [InlineData("1.8.0_504", "1.8.8", false)]   // aeltere Java-Version -> volles Paket
+        [InlineData("1.8.0_514", "1.8.7", false)]   // andere IcedTea-Version
+        [InlineData(null, "1.8.8", false)]          // Laufzeit unvollstaendig/unlesbar
+        [InlineData("1.8.0_514", null, false)]
+        public void Package_selection_depends_on_the_installed_runtime(string? java, string? icedTea, bool appOnly)
+        {
+            var m = UpdateManifest.Parse(ManifestWithApp());
+            var p = m.SelectPackage(java, icedTea);
+            Assert.Equal(appOnly, p.AppOnly);
+            Assert.Equal(appOnly ? "BLPrintCompanion-app.zip" : "BLPrintCompanion.zip", p.Asset);
+            Assert.Equal(appOnly ? m.AppSha256 : m.Sha256, p.Sha256);
+        }
+
+        [Fact]
+        public void Without_app_package_the_full_package_is_used()
+            => Assert.False(UpdateManifest.Parse(Manifest()).SelectPackage("1.8.0_514", "1.8.8").AppOnly);
+
+        [Fact]
+        public async Task App_package_download_checks_its_own_hash()
+        {
+            var (c, h) = NewClient();
+            var payload = Encoding.UTF8.GetBytes("app-only");
+            var good = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+            h.Files["BLPrintCompanion-app.zip"] = payload;
+            var dir = Path.Combine(_root, "dl-app");
+
+            var bad = UpdateManifest.Parse(ManifestWithApp(appSha: new string('d', 64)));
+            await Assert.ThrowsAsync<UpdateException>(() => c.DownloadAsync(bad, bad.SelectPackage("1.8.0_514", "1.8.8"), dir));
+
+            var m = UpdateManifest.Parse(ManifestWithApp(appSha: good));
+            var package = m.SelectPackage("1.8.0_514", "1.8.8");
+            Assert.Equal("https://github.com/owner/repo/releases/download/v2026.12.18.7/BLPrintCompanion-app.zip",
+                c.PackageUrl(m, package).ToString());
+            Assert.Equal(payload, File.ReadAllBytes(await c.DownloadAsync(m, package, dir)));
+        }
+
+        private string CreateAppOnlyZip()
+        {
+            var src = Path.Combine(_root, "appsrc", "BLPrintCompanion");
+            Directory.CreateDirectory(Path.Combine(src, "engine_room"));
+            File.WriteAllText(Path.Combine(src, "BLPrintCompanion.exe"), "new-exe");
+            File.WriteAllText(Path.Combine(src, "engine_room", "settings.json"), "new-settings");
+            var zip = Path.Combine(_root, "app-only.zip");
+            File.Delete(zip);
+            ZipFile.CreateFromDirectory(src, zip, CompressionLevel.Fastest, includeBaseDirectory: true);
+            return zip;
+        }
+
+        [Fact]
+        public void App_only_package_keeps_the_installed_runtime()
+        {
+            var app = CreateInstalledApp();
+            var root = UpdateInstaller.Extract(CreateAppOnlyZip(), app, appOnly: true);
+            UpdateInstaller.Apply(root, app);
+
+            Assert.Equal("new-exe", File.ReadAllText(Path.Combine(app, "BLPrintCompanion.exe")));
+            Assert.Equal("new-settings", File.ReadAllText(Path.Combine(app, "engine_room", "settings.json")));
+            Assert.Equal("old-jre", File.ReadAllText(Path.Combine(app, "engine_room", "runtime", "jre8", "release")));
+            Assert.Equal("company-servers", File.ReadAllText(Path.Combine(app, "engine_room", "settings.local.json")));
+        }
+
+        [Fact]
+        public void App_only_package_is_not_accepted_as_full_update_or_without_installed_runtime()
+        {
+            var app = CreateInstalledApp();
+            var zip = CreateAppOnlyZip();
+            Assert.Throws<UpdateException>(() => UpdateInstaller.Extract(zip, app));
+
+            Directory.Delete(Path.Combine(app, "engine_room", "runtime"), recursive: true);
+            Assert.Throws<UpdateException>(() => UpdateInstaller.Extract(zip, app, appOnly: true));
+        }
     }
 }

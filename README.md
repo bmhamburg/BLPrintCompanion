@@ -35,11 +35,15 @@ The setup appears in English, German or French, matching the Windows display lan
 
 ### Usage
 
-Double-click the bill of lading file from the ERP or drop it into the window, then click **Start printing**. You can also drop the `.jnlp` file directly onto `BLPrintCompanion.exe`.
+Double-click the bill of lading file from the ERP: if it passes all checks, printing **starts right away**. Files dropped into the window or picked with the button wait for **Start printing**. You can also drop the `.jnlp` file directly onto `BLPrintCompanion.exe`.
+
+The direct start can be switched off in the settings (gear icon → "Print BL files right away when opened"). Blocked files never start; the app shows why.
 
 **Language:** The app starts in the Windows display language (English, German or French; otherwise English). It can be switched at the top right; the choice is remembered.
 
-**Updates:** When a new version is available, an **"Update"** button appears at the top right. One click downloads the new version, verifies it and restarts the app. If the app runs from an ISO or a read-only folder, the download page opens instead.
+**Updates:** When a new version is available, an **"Update"** button appears at the top right. One click downloads the new version, verifies it and restarts the app. If the Java runtime has not changed, only the smaller program package is downloaded. If the app runs from an ISO or a read-only folder, the download page opens instead.
+
+**Connection problems:** Gear icon → **"Test connection"** checks Java, Web Start and every approved server (name resolution, HTTPS, the certificate as validated by Windows, and the print application of the loaded BL file). **"Copy support report"** copies versions, the results and the last log lines, with session data removed, so you can send them to IT.
 
 > **Windows SmartScreen:** The setup is not signed with a publicly trusted certificate, so Windows may show "Unknown publisher" once. Choose "More info" → "Run anyway". See [Signing](#signing).
 
@@ -115,19 +119,22 @@ GitHub Actions (weekly or manually)
   GitHub release vYYYY.M.D.N
     ├─ BLPrintCompanion-Setup.exe  installer
     ├─ BLPrintCompanion.zip        complete package
-    ├─ release.json                version, SHA-256 of the ZIP, components
+    ├─ BLPrintCompanion-app.zip    program only, without the Java runtime
+    ├─ release.json                version, SHA-256 of both ZIPs, components
     ├─ release.json.sig            signature of release.json (signed builds only)
     └─ SHA256SUMS.txt
         ▼
   App at startup: …/releases/latest/download/release.json
     ├─ newer?  (signed installation: signature matches the certificate of its own EXE?)
     └─ yes ▶ Update button ▶ download ▶ verify SHA-256 ▶ swap files ▶ restart
+             (program package if the installed Temurin and IcedTea-Web match the release, else complete package)
 ```
 
 - The app uses GitHub's download links, not the API, so there are **no rate limits**, even with many PCs behind the same company IP.
 - While installing, the old files are renamed to `*.old-update`. If anything fails, **everything is rolled back**. `engine_room\logs` is kept. Read-only files are handled.
 - If the print application is still running, the update waits until it is closed.
 - New Java versions reach users automatically with the next program update.
+- **Smaller updates:** if the installed Temurin and IcedTea-Web versions are exactly those of the release, only `BLPrintCompanion-app.zip` is downloaded and the installed runtime stays as it is. Otherwise, and if the program package fails, the complete package is used. Older app versions ignore the program package.
 
 ### Setup (one time)
 
@@ -217,7 +224,7 @@ The core logic (`src/BLPrintCompanion.Core`) is platform-independent and is also
 
 ```
 ├── src/
-│   ├── BLPrintCompanion.Core/      JNLP checks, allowlist, IcedTea configuration, JVM hardening, updates
+│   ├── BLPrintCompanion.Core/      JNLP checks, allowlist, IcedTea configuration, JVM hardening, updates, diagnostics
 │   └── JnlpLauncher/               WPF UI (BLPrintCompanion.exe), Styles.xaml + Theme.cs (design)
 ├── tests/
 │   └── BLPrintCompanion.Core.Tests/
@@ -261,6 +268,7 @@ Requirements include a public repository, an OSI-approved license and builds via
 
 | Problem | Solution |
 |---|---|
+| Not sure where the problem is | Gear icon → "Test connection". Send the result to IT with "Copy support report". |
 | "File blocked" | The server named in the message is not approved. If it is a legitimate ERP server: gear icon → "Change…" and add it. |
 | Setup appears on every start | Nothing has been saved yet. Load the server file and click "Save". |
 | "The configuration is invalid" | Check `engine_room\settings.json` and the `settings.local.json` files (valid JSON, hosts without `https://` and without a path). |

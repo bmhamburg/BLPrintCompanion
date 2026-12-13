@@ -160,7 +160,7 @@ jobs:
 
           **FR :** Les installations existantes proposent cette mise à jour automatiquement (bouton en haut à droite). Nouvelle installation : télécharger et lancer ``BLPrintCompanion-Setup.exe`` (sans droits administrateur). Version portable : extraire ``BLPrintCompanion.zip`` et lancer ``BLPrintCompanion.exe``.
           "@
-          $assets = @("dist/BLPrintCompanion-Setup.exe", "dist/BLPrintCompanion.zip", "dist/release.json", "dist/SHA256SUMS.txt")
+          $assets = @("dist/BLPrintCompanion-Setup.exe", "dist/BLPrintCompanion.zip", "dist/BLPrintCompanion-app.zip", "dist/release.json", "dist/SHA256SUMS.txt")
           if ($signed) {
             $assets += "dist/release.json.sig"
           } else {

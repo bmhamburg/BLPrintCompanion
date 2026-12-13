@@ -62,6 +62,7 @@ jobs:
           path: |
             dist/BLPrintCompanion-Setup.exe
             dist/BLPrintCompanion.zip
+            dist/BLPrintCompanion-app.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
