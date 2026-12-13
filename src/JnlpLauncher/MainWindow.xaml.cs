@@ -594,13 +594,13 @@ namespace JnlpLauncher
         }
 
         /// <summary>
-        /// Die Original-JNLP enthaelt Sitzungsdaten (wie ein Anmeldeticket). Nach erfolgreichem Start
-        /// wandert sie aus dem Download-Ordner in den Papierkorb; der Inhalt bleibt fuer einen
-        /// erneuten Start im Speicher. Abschaltbar in preferences.json.
+        /// Die Original-JNLP enthaelt Sitzungsdaten (wie ein Anmeldeticket). Ist es in den Einstellungen
+        /// eingeschaltet (Standard: aus), wandert sie nach erfolgreichem Start aus dem Download-Ordner
+        /// in den Papierkorb; der Inhalt bleibt fuer einen erneuten Start im Speicher.
         /// </summary>
         private void RecycleSourceJnlp(string? path)
         {
-            if (UserPreferences.Load(PreferencesFile).RecycleJnlpAfterLaunch == false) return;
+            if (!UserPreferences.Load(PreferencesFile).RecycleJnlp) return;
             if (!JnlpHygiene.ShouldRecycle(path, RecycleBin.DownloadsFolder())) return;
             var error = RecycleBin.TrySend(path!);
             if (error == null) _log.Info($"JNLP moved to the recycle bin (contains session data): {System.IO.Path.GetFileName(path)}");
@@ -890,7 +890,7 @@ namespace JnlpLauncher
         {
             RenderServerList();
             var prefs = UserPreferences.Load(PreferencesFile);
-            ChkRecycleJnlp.IsChecked = prefs.RecycleJnlpAfterLaunch != false;
+            ChkRecycleJnlp.IsChecked = prefs.RecycleJnlp;
             ChkLaunchOnOpen.IsChecked = prefs.LaunchOnOpen != false;
             TxtDiagFeedback.Visibility = Visibility.Collapsed;
             BuildLicenseLinks();
