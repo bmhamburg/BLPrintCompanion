@@ -2,7 +2,7 @@
 #  - woechentlich, wenn Adoptium ein neues Temurin JDK 8 veroeffentlicht hat
 #  - jederzeit manuell ueber "Run workflow" (z.B. nach Code-Aenderungen)
 #
-# Die App findet neue Releases selbst (Update-Knopf oben rechts) und prueft deren Signatur.
+# Die App findet neue Releases selbst (Update-Knopf oben rechts) und spielt sie ein.
 #
 # Signieren (empfohlen): Repository-Secrets anlegen
 #   CODESIGN_PFX_BASE64    Inhalt von codesign.pfx als Base64
@@ -11,7 +11,9 @@
 # Am besten als Secrets der Umgebung "release" (Settings -> Environments -> release), nicht als
 # Repository-Secrets: dann bekommt nur dieser Job sie. Dort koennen auch Pflicht-Freigaben
 # (Required reviewers) eingestellt werden, falls jedes Release vorher bestaetigt werden soll.
-# Ohne Signatur-Secrets entsteht nur ein ENTWURF (Draft), der nicht automatisch an die Apps geht.
+# Ohne Signatur-Secrets wird UNSIGNIERT veroeffentlicht: Unsignierte Installationen spielen das Update
+# ein (Pruefung ueber HTTPS und den SHA-256 aus release.json). Signierte Installationen lehnen
+# unsignierte Releases ab - sobald es signierte Installationen gibt, die Secrets einrichten.
 name: Release
 
 on:
@@ -75,8 +77,14 @@ jobs:
             }
           }
 
+          # Versionsnummer: Datum + naechste freie laufende Nummer des Tages. (Die Laufnummer des
+          # Workflows taugt nicht: Sie kollidiert mit am selben Tag von Hand erstellten Releases.)
           $now = (Get-Date).ToUniversalTime()
-          $version = "{0}.{1}.{2}.{3}" -f $now.Year, $now.Month, $now.Day, $env:GITHUB_RUN_NUMBER
+          $prefix = "{0}.{1}.{2}" -f $now.Year, $now.Month, $now.Day
+          $used = @(gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/v$prefix." --jq '.[].ref' 2>$null) |
+            ForEach-Object { if ($_ -match "^refs/tags/v$([regex]::Escape($prefix))\.(\d+)$") { [int]$Matches[1] } }
+          $next = 1 + ((@($used) + 0) | Measure-Object -Maximum).Maximum
+          $version = "$prefix.$next"
           Write-Host "$reason -> release=$release, version=$version"
           "release=$($release.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
@@ -153,12 +161,10 @@ jobs:
           **FR :** Les installations existantes proposent cette mise à jour automatiquement (bouton en haut à droite). Nouvelle installation : télécharger et lancer ``BLPrintCompanion-Setup.exe`` (sans droits administrateur). Version portable : extraire ``BLPrintCompanion.zip`` et lancer ``BLPrintCompanion.exe``.
           "@
           $assets = @("dist/BLPrintCompanion-Setup.exe", "dist/BLPrintCompanion.zip", "dist/release.json", "dist/SHA256SUMS.txt")
-          $draft = @()
           if ($signed) {
             $assets += "dist/release.json.sig"
           } else {
-            # Unsignierte Builds nie automatisch an die Apps verteilen
-            $draft = @("--draft")
-            Write-Host "::warning::Unsigned build - created as DRAFT release only."
+            # Unsigniert direkt veroeffentlichen: Die (unsignierten) Installationen pruefen HTTPS + SHA-256
+            Write-Host "::warning::Unsigned build - published as a regular release (installations verify HTTPS and SHA-256 only)."
           }
-          gh release create "v$env:VERSION" @assets --title "BL Print Companion $env:VERSION" --notes $notes --target $env:GITHUB_SHA @draft
+          gh release create "v$env:VERSION" @assets --title "BL Print Companion $env:VERSION" --notes $notes --target $env:GITHUB_SHA --latest
