@@ -12,9 +12,11 @@
 
     Das PFX-Passwort wird verdeckt abgefragt und nicht gespeichert.
 
-    HINWEIS: Ein selbstsigniertes Zertifikat ist nur auf PCs vertrauenswuerdig, auf denen
-    "RUN THIS FIRST.cmd" das oeffentliche Zertifikat installiert hat. Fuer Open-Source-Projekte
-    bietet die SignPath Foundation kostenloses Code Signing an (siehe README).
+    Wozu: Mit diesem Schluessel werden die EXE und das Update-Manifest (release.json) signiert.
+    Installierte Apps nehmen nur Updates an, die mit demselben Schluessel signiert sind.
+    Auf den PCs muss das Zertifikat NICHT installiert werden. Gegen die Windows-Warnung
+    "Unbekannter Herausgeber" und gegen Smart App Control hilft nur eine oeffentlich anerkannte
+    Signatur; fuer Open-Source-Projekte bietet die SignPath Foundation das kostenlos an (siehe README).
 
 .NOTES
     Windows 10/11, PowerShell als normaler Benutzer (kein Admin noetig).

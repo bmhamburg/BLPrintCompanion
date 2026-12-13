@@ -375,15 +375,6 @@ if (-not ($Sign -or $SignCert)) {
         if (-not $result.SignerCertificate) { throw "Signierung fehlgeschlagen: $($result.StatusMessage)" }
         Write-Ok "Signiert von $($cert.Subject) (gueltig bis $($cert.NotAfter.ToString('yyyy-MM-dd')))"
 
-        # Oeffentliches Zertifikat + Ersteinrichtung nur beilegen, wenn wirklich signiert wurde
-        [System.IO.File]::WriteAllBytes((Join-Path $OutDir "engine_room\BLPrintCompanion.cer"),
-            $cert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
-        # Fingerabdruck fest eintragen: das Skript installiert nur GENAU dieses Zertifikat
-        $setupCmd = [System.IO.File]::ReadAllText((Join-Path $Root "RUN THIS FIRST.cmd"))
-        if (-not $setupCmd.Contains("__CERT_SHA1__")) { throw "Platzhalter __CERT_SHA1__ fehlt in RUN THIS FIRST.cmd" }
-        [System.IO.File]::WriteAllText((Join-Path $OutDir "RUN THIS FIRST.cmd"),
-            $setupCmd.Replace("__CERT_SHA1__", $cert.Thumbprint), (New-Object System.Text.UTF8Encoding($false)))
-        Write-Ok "BLPrintCompanion.cer + RUN THIS FIRST.cmd beigelegt (Fingerabdruck $($cert.Thumbprint))"
         $SigningCert = $cert   # wird spaeter noch fuer release.json gebraucht
     } catch {
         $cert.Dispose()

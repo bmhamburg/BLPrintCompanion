@@ -123,7 +123,13 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; Val
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
+[InstallDelete]
+; Reste frueherer signierter Pakete (Zertifikat wird nicht mehr auf den PCs installiert)
+Type: files; Name: "{app}\RUN THIS FIRST.cmd"
+Type: files; Name: "{app}\engine_room\BLPrintCompanion.cer"
+
 [UninstallDelete]
+Type: files; Name: "{app}\RUN THIS FIRST.cmd"
 ; Dateien, die erst durch In-App-Updates entstanden sind (Inno kennt nur die urspruenglich installierten)
 Type: filesandordirs; Name: "{app}\engine_room"
 Type: filesandordirs; Name: "{app}\.update-staging"
