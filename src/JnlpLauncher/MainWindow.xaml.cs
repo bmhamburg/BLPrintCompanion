@@ -928,13 +928,6 @@ namespace JnlpLauncher
             var client = new UpdateClient(DownloadHttp, repo);
             var version = FormatVersion(manifest.Version);
 
-            if (_update.Status == UpdateCheckStatus.AvailableUnverified)
-            {
-                ShowMessage(MessageKind.Info, T("UpdateTitle"), TF("UpdateUnverified", version),
-                    primaryText: T("OpenDownloadPage"), primary: () => OpenUrl(client.ReleasesPage.AbsoluteUri),
-                    secondaryText: T("Later"));
-                return;
-            }
             if (_runningApps > 0)
             {
                 ShowMessage(MessageKind.Info, T("UpdateTitle"), T("UpdateCloseFirst"));
@@ -947,7 +940,11 @@ namespace JnlpLauncher
                     secondaryText: T("Later"));
                 return;
             }
-            ShowMessage(MessageKind.Info, T("UpdateTitle"), TF("UpdateConfirm", version),
+            // Unsignierte Installation: kein Schluessel fuer die Signaturpruefung. Das Paket wird trotzdem
+            // direkt eingespielt, geprueft ueber HTTPS (nur github.com/<Repository>) und den SHA-256 aus
+            // release.json - dieselbe Vertrauensbasis wie beim ersten Download der App.
+            var confirm = _update.Status == UpdateCheckStatus.AvailableUnverified ? "UpdateUnverified" : "UpdateConfirm";
+            ShowMessage(MessageKind.Info, T("UpdateTitle"), TF(confirm, version),
                 primaryText: T("UpdateInstall"), primary: () => _ = InstallUpdateAsync(client, manifest),
                 secondaryText: T("Later"));
         }

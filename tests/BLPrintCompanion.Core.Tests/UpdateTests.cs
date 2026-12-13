@@ -137,12 +137,14 @@ namespace BLPrintCompanion.Core.Tests
         }
 
         [Fact]
-        public async Task Unsigned_installation_only_gets_a_browser_hint()
+        public async Task Unsigned_installation_is_offered_the_update_without_signature_check()
         {
             var (c, h) = NewClient();
             h.Files["release.json"] = Manifest();
-            // Ohne eigene Signatur kann die Echtheit nicht geprueft werden -> kein automatisches Update
-            Assert.Equal(UpdateCheckStatus.AvailableUnverified, (await c.CheckAsync(new Version(1, 0), trustedSigner: null)).Status);
+            // Ohne eigene Signatur gibt es keinen Schluessel: Update wird angeboten, Integritaet nur ueber HTTPS + SHA-256
+            var result = await c.CheckAsync(new Version(1, 0), trustedSigner: null);
+            Assert.Equal(UpdateCheckStatus.AvailableUnverified, result.Status);
+            Assert.NotNull(result.Manifest);
         }
 
         [Fact]
@@ -220,6 +222,25 @@ namespace BLPrintCompanion.Core.Tests
             Assert.False(Directory.Exists(Path.Combine(app, UpdateInstaller.StagingDirName)));
 
             UpdateInstaller.CleanupLeftovers(app);
+            Assert.False(File.Exists(Path.Combine(app, "BLPrintCompanion.exe" + UpdateInstaller.OldSuffix)));
+            Assert.False(Directory.Exists(Path.Combine(app, "engine_room", "runtime" + UpdateInstaller.OldSuffix)));
+        }
+
+        [Fact]
+        public void Read_only_leftovers_are_removed()
+        {
+            // JDK-Archive enthalten teils schreibgeschuetzte Dateien (z.B. lib\currency.data)
+            var app = CreateInstalledApp();
+            var readOnly = Path.Combine(app, "engine_room", "runtime", "jre8", "currency.data");
+            File.WriteAllText(readOnly, "x");
+            File.SetAttributes(readOnly, FileAttributes.ReadOnly);
+            File.SetAttributes(Path.Combine(app, "BLPrintCompanion.exe"), FileAttributes.ReadOnly);
+
+            var root = UpdateInstaller.Extract(CreatePackageZip(), app);
+            UpdateInstaller.Apply(root, app);
+            UpdateInstaller.CleanupLeftovers(app);
+
+            Assert.Equal("new-exe", File.ReadAllText(Path.Combine(app, "BLPrintCompanion.exe")));
             Assert.False(File.Exists(Path.Combine(app, "BLPrintCompanion.exe" + UpdateInstaller.OldSuffix)));
             Assert.False(Directory.Exists(Path.Combine(app, "engine_room", "runtime" + UpdateInstaller.OldSuffix)));
         }

@@ -16,7 +16,10 @@ namespace BLPrintCompanion.Core.Updates
         UpToDate,
         /// <summary>Neuere, gepruefte Version verfuegbar (kann direkt installiert werden).</summary>
         Available,
-        /// <summary>Neuere Version verfuegbar, laufende EXE ist unsigniert: nur Download im Browser anbieten.</summary>
+        /// <summary>
+        /// Neuere Version verfuegbar, laufende EXE ist unsigniert: keine Signaturpruefung moeglich.
+        /// Wird trotzdem direkt installiert, geprueft ueber HTTPS und den SHA-256 aus release.json.
+        /// </summary>
         AvailableUnverified,
         /// <summary>Neuere Version gefunden, aber Signatur fehlt oder ist ungueltig -> wird NICHT angeboten.</summary>
         Rejected,
@@ -34,7 +37,8 @@ namespace BLPrintCompanion.Core.Updates
     ///  1. release.json ist mit dem Code-Signing-Schluessel signiert (release.json.sig).
     ///  2. Die Signatur wird gegen das Zertifikat der LAUFENDEN, signierten EXE geprueft.
     ///  3. release.json enthaelt den SHA-256 des ZIP-Pakets -> deckt alle Dateien ab.
-    /// Ist die laufende EXE unsigniert, gibt es keinen Schluessel: dann schuetzen nur HTTPS + Hash.
+    /// Ist die laufende EXE unsigniert, gibt es keinen Schluessel: dann schuetzen nur HTTPS + Hash
+    /// (dieselbe Vertrauensbasis wie beim ersten Download der unsignierten App).
     /// </summary>
     public sealed class UpdateClient
     {
@@ -77,9 +81,9 @@ namespace BLPrintCompanion.Core.Updates
             }
 
             // Ohne eigene Signatur gibt es keinen Schluessel, gegen den geprueft werden kann:
-            // dann nur auf die neue Version hinweisen (Download im Browser), nicht selbst installieren.
+            // Integritaet nur ueber HTTPS und den SHA-256 aus release.json (prueft DownloadAsync).
             return trustedSigner == null
-                ? new UpdateCheckResult(UpdateCheckStatus.AvailableUnverified, manifest, "unsigned installation: manual download only")
+                ? new UpdateCheckResult(UpdateCheckStatus.AvailableUnverified, manifest, "unsigned installation: verified by HTTPS and SHA-256 only")
                 : new UpdateCheckResult(UpdateCheckStatus.Available, manifest, "signature verified");
         }
 
