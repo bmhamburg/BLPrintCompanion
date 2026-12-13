@@ -94,6 +94,23 @@ namespace BLPrintCompanion.Core.Updates
             IProgress<double>? progress = null, CancellationToken ct = default)
             => DownloadAsync(manifest, manifest.FullPackage, targetDir, progress, ct);
 
+        /// <summary>
+        /// Prueft ein bereits geladenes Paket erneut gegen den SHA-256 aus dem Manifest - vor dem
+        /// Einspielen, falls es zwischen Download und Installation (z.B. beim Schliessen) liegt.
+        /// </summary>
+        public static bool IsIntact(string path, UpdatePackage package)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                if (fs.Length > MaxPackageSize) return false;
+                var actual = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+                return actual == package.Sha256;
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
         /// <summary>Laedt ein Paket des Releases herunter und prueft dessen SHA-256 aus dem Manifest.</summary>
         public async Task<string> DownloadAsync(UpdateManifest manifest, UpdatePackage package, string targetDir,
             IProgress<double>? progress = null, CancellationToken ct = default)

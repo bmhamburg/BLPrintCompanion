@@ -34,6 +34,17 @@ namespace BLPrintCompanion.Core
         /// Eine per Doppelklick (Programmargument) geoeffnete, gepruefte BL-Datei sofort drucken.
         /// Standard: ja. Abschalten in den Einstellungen (<c>"launchOnOpen": false</c>).
         /// </summary>
+        [JsonPropertyName("autoUpdate")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? AutoUpdate { get; set; }
+
+        /// <summary>
+        /// Updates still im Hintergrund laden und beim Schliessen installieren. Standard: ja.
+        /// Abschalten in den Einstellungen (<c>"autoUpdate": false</c>).
+        /// </summary>
+        [JsonIgnore]
+        public bool AutoUpdateEnabled => AutoUpdate != false;
+
         [JsonPropertyName("launchOnOpen")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? LaunchOnOpen { get; set; }

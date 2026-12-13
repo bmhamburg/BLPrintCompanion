@@ -41,7 +41,9 @@ The direct start can be switched off in the settings (gear icon → "Print BL fi
 
 **Language:** The app starts in the Windows display language (English, German or French; otherwise English). It can be switched at the top right; the choice is remembered.
 
-**Updates:** When a new version is available, an **"Update"** button appears at the top right. One click downloads the new version, verifies it and restarts the app. If the Java runtime has not changed, only the smaller program package is downloaded. If the app runs from an ISO or a read-only folder, the download page opens instead.
+**Updates:** New versions are downloaded and verified **in the background** and installed **when you close the app**, without a click. Until then an **"Update"** button at the top right installs right away (the app restarts). If the Java runtime has not changed, only the smaller program package is downloaded. If a print application is still running, the update waits for the next close. Automatic installation can be switched off in the settings (gear icon → "Install updates automatically"); the button stays. If the app runs from an ISO or a read-only folder, the download page opens instead.
+
+**Notifications:** If the app is in the background when something goes wrong (for example "Session expired" while the print application is in front), it also shows a Windows notification. Clicking it brings the app to the front.
 
 **Connection problems:** Gear icon → **"Test connection"** checks Java, Web Start and every approved server (name resolution, HTTPS, the certificate as validated by Windows, and the print application of the loaded BL file). **"Copy support report"** copies versions, the results and the last log lines, with session data removed, so you can send them to IT.
 
@@ -126,13 +128,15 @@ GitHub Actions (weekly or manually)
         ▼
   App at startup: …/releases/latest/download/release.json
     ├─ newer?  (signed installation: signature matches the certificate of its own EXE?)
+    ├─ yes ▶ background download ▶ verify SHA-256 ▶ on close: verify again ▶ swap files
     └─ yes ▶ Update button ▶ download ▶ verify SHA-256 ▶ swap files ▶ restart
              (program package if the installed Temurin and IcedTea-Web match the release, else complete package)
 ```
 
 - The app uses GitHub's download links, not the API, so there are **no rate limits**, even with many PCs behind the same company IP.
 - While installing, the old files are renamed to `*.old-update`. If anything fails, **everything is rolled back**. `engine_room\logs` is kept. Read-only files are handled.
-- If the print application is still running, the update waits until it is closed.
+- If the print application is still running, the update waits until it is closed. On close, this includes print applications started from another window of the app.
+- **Automatic updates** (default on): the package is checked against the SHA-256 from `release.json` after the download and **again right before installing**, because it waits in `%LOCALAPPDATA%\BLPrintCompanion\updates` until the app is closed. Not installed when Windows shuts down. Off: `"autoUpdate": false` in `preferences.json` or the switch in the settings.
 - New Java versions reach users automatically with the next program update.
 - **Smaller updates:** if the installed Temurin and IcedTea-Web versions are exactly those of the release, only `BLPrintCompanion-app.zip` is downloaded and the installed runtime stays as it is. Otherwise, and if the program package fails, the complete package is used. Older app versions ignore the program package.
 
