@@ -414,15 +414,16 @@
     </Grid>
     <Grid x:Key="FlagGb" x:Shared="False" Width="26" Height="18">
         <Grid.Clip><RectangleGeometry Rect="0,0,26,18" RadiusX="4" RadiusY="4"/></Grid.Clip>
-        <Viewbox Stretch="UniformToFill">
-            <Canvas Width="60" Height="30">
-                <Rectangle Width="60" Height="30" Fill="#012169"/>
-                <Path Data="M0,0 L60,30 M60,0 L0,30" Stroke="#FFFFFF" StrokeThickness="6"/>
-                <Path Data="M0,0 L60,30 M60,0 L0,30" Stroke="#C8102E" StrokeThickness="2"/>
-                <Path Data="M30,0 V30 M0,15 H60" Stroke="#FFFFFF" StrokeThickness="10"/>
-                <Path Data="M30,0 V30 M0,15 H60" Stroke="#C8102E" StrokeThickness="6"/>
-            </Canvas>
-        </Viewbox>
+        <!-- Union Jack 60x30 auf Hoehe 18 skaliert (Faktor 0.6 -> 36x18) und mittig auf 26 Breite
+             beschnitten (5 px je Seite). Direkt in 26x18 gezeichnet: Ein Viewbox mit UniformToFill
+             richtet den Ueberstand links aus, das Kreuz saesse dann nicht in der Mitte. -->
+        <Canvas Width="26" Height="18">
+            <Rectangle Width="26" Height="18" Fill="#012169"/>
+            <Path Data="M-5,0 L31,18 M31,0 L-5,18" Stroke="#FFFFFF" StrokeThickness="3.6"/>
+            <Path Data="M-5,0 L31,18 M31,0 L-5,18" Stroke="#C8102E" StrokeThickness="1.2"/>
+            <Path Data="M13,0 V18 M0,9 H26" Stroke="#FFFFFF" StrokeThickness="6"/>
+            <Path Data="M13,0 V18 M0,9 H26" Stroke="#C8102E" StrokeThickness="3.6"/>
+        </Canvas>
         <Border BorderBrush="#260F1218" BorderThickness="1" CornerRadius="4"/>
     </Grid>
 

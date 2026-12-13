@@ -16,6 +16,8 @@ namespace BLPrintCompanion.Core
         OutOfMemory,
         SecurityDenied,
         NotFound,
+        /// <summary>Programmdateien (Jars) konnten nicht geladen werden, Ursache unbekannt (Netz oder Zertifikat).</summary>
+        Download,
         Other,
     }
 
@@ -60,20 +62,35 @@ namespace BLPrintCompanion.Core
                     ? LaunchErrorKind.SecurityDenied
                 : Has("FileNotFoundException", " 404", "HTTP 404")
                     ? LaunchErrorKind.NotFound
+                : Has("could not be downloaded")
+                    ? LaunchErrorKind.Download
                 : LaunchErrorKind.Other;
 
-            var firstLine = rawOutput.Split('\n')
+            // Aussagekraeftigste Zeile: die eigentliche Fehlermeldung von IcedTea-Web, sonst die erste
+            // Zeile, die kein bekanntes Rauschen ist (Proxy-Hinweis, einzelne Jar-Meldungen, Stacktrace)
+            var lines = rawOutput.Split('\n')
                 .Select(l => l.Trim())
-                .FirstOrDefault(l => l.Length > 10
-                                     && !l.StartsWith("at ", StringComparison.Ordinal)
-                                     && !l.StartsWith("#", StringComparison.Ordinal)
-                                     && !l.StartsWith("The 'Permissions' attribute", StringComparison.Ordinal))
+                .Where(l => l.Length > 10 && !IsNoise(l))
+                .ToList();
+            var firstLine = lines.FirstOrDefault(l => l.StartsWith("netx:", StringComparison.OrdinalIgnoreCase))
+                ?? lines.FirstOrDefault(l => Contains(l, "LaunchException"))
+                ?? lines.FirstOrDefault()
                 ?? rawOutput.Trim();
             firstLine = RedactUrls(firstLine);
             if (firstLine.Length > 200) firstLine = firstLine.Substring(0, 200) + "...";
 
             return (kind, firstLine);
         }
+
+        /// <summary>Zeilen, die nichts ueber die Ursache sagen (Texte von IcedTea-Web, teils uebersetzt).</summary>
+        private static bool IsNoise(string line)
+            => line.StartsWith("at ", StringComparison.Ordinal)
+               || line.StartsWith("#", StringComparison.Ordinal)
+               || line.StartsWith("...", StringComparison.Ordinal)
+               || line.StartsWith("The 'Permissions' attribute", StringComparison.Ordinal)
+               || Contains(line, "Firefox")                      // Proxy-Einstellungen nicht lesbar -> DIRECT
+               || Contains(line, "could not be downloaded")      // pro Jar, Folgefehler
+               || (line.StartsWith("JAR ", StringComparison.Ordinal) && Contains(line, "not found"));
 
         /// <summary>Entfernt Query-Strings aus Adressen (koennen Sitzungsdaten enthalten).</summary>
         public static string RedactUrls(string text)

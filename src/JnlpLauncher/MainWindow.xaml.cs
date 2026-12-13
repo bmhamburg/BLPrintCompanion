@@ -35,7 +35,8 @@ namespace JnlpLauncher
         // Erst NACH AppVersion initialisieren: statische Felder werden in Deklarationsreihenfolge belegt
         private static readonly HttpClient Http = CreateHttpClient(new HttpClientHandler(), TimeSpan.FromSeconds(15));
         private static readonly HttpClient DownloadHttp = CreateHttpClient(new HttpClientHandler(), TimeSpan.FromMinutes(30));
-        private static readonly HttpClient JarHttp = CreateHttpClient(PublisherTrust.CreateHandler(), TimeSpan.FromMinutes(3));
+        private static readonly ServerCaTrust ServerCas = new();
+        private static readonly HttpClient JarHttp = CreateHttpClient(PublisherTrust.CreateHandler(ServerCas), TimeSpan.FromMinutes(3));
 
         /// <summary>So lange wird nach dem Start auf eine sofortige Fehlermeldung gewartet.</summary>
         private static readonly TimeSpan StartupGrace = TimeSpan.FromSeconds(8);
@@ -482,6 +483,10 @@ namespace JnlpLauncher
                         await Task.Run(() => PublisherTrust.Trust(_runtime, publisher, HostEnvironment(), m => _log.Info(m)));
                     else
                         _log.Info($"Publisher already trusted: {publisher.Name}");
+
+                    // TLS-Wurzel des Servers fuer IcedTea-Web hinterlegen (Cross-Zertifikate, siehe ServerCaTrust)
+                    if (ServerCas.RootFor(mainJar.IdnHost) is { } root && !ServerCaTrust.IsTrusted(_runtime, root))
+                        await Task.Run(() => ServerCaTrust.Trust(_runtime, root, HostEnvironment(), m => _log.Info(m)));
                 }
 
                 // 2. Gepruefte, bereinigte Fassung starten - nicht erneut die Datei vom Datentraeger

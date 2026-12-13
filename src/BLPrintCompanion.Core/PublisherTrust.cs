@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -39,12 +38,21 @@ namespace BLPrintCompanion.Core
         public const long MaxJarSize = 200L * 1024 * 1024;
         private const string PinnedListFile = "blpc-trusted-publishers.txt";
 
-        /// <summary>HttpClient-Handler ohne automatische Weiterleitungen (IcedTea-Web folgt ihnen auch nicht).</summary>
-        public static HttpMessageHandler CreateHandler() => new HttpClientHandler
+        /// <summary>
+        /// HttpClient-Handler ohne automatische Weiterleitungen (IcedTea-Web folgt ihnen auch nicht).
+        /// Mit <paramref name="serverCas"/> merkt er sich die Wurzelzertifikate der TLS-Verbindungen
+        /// (die Pruefung selbst bleibt die von Windows).
+        /// </summary>
+        public static HttpMessageHandler CreateHandler(ServerCaTrust? serverCas = null)
         {
-            AllowAutoRedirect = false,
-            CheckCertificateRevocationList = false, // Sperrlisten sind in Firmennetzen oft nicht erreichbar
-        };
+            var handler = new HttpClientHandler
+            {
+                AllowAutoRedirect = false,
+                CheckCertificateRevocationList = false, // Sperrlisten sind in Firmennetzen oft nicht erreichbar
+            };
+            if (serverCas != null) handler.ServerCertificateCustomValidationCallback = serverCas.Validate;
+            return handler;
+        }
 
         /// <summary>Laedt das Haupt-Jar und liest dessen Signaturzertifikat. null = Jar ist nicht signiert.</summary>
         public static async Task<Publisher?> FetchAsync(HttpClient http, Uri jarUrl, CompanionSettings settings,
@@ -132,51 +140,14 @@ namespace BLPrintCompanion.Core
             Action<string>? log = null)
         {
             if (IsTrusted(runtime, publisher)) return;
-            if (!File.Exists(runtime.KeytoolExe)) throw new PublisherTrustException($"keytool not found: {runtime.KeytoolExe}");
 
-            Directory.CreateDirectory(Path.GetDirectoryName(runtime.TrustStoreFile)!);
-            var certFile = Path.Combine(runtime.ItwConfigDir, $"publisher-{Guid.NewGuid():N}.cer");
-            File.WriteAllBytes(certFile, publisher.Certificate);
-            try
-            {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = runtime.KeytoolExe,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                };
-                foreach (var a in new[]
-                         {
-                             "-J-Duser.language=en", "-importcert", "-noprompt",
-                             "-alias", "blpc-" + publisher.Sha256.Substring(0, 16),
-                             "-file", certFile,
-                             "-keystore", runtime.TrustStoreFile,
-                             "-storetype", "JKS",
-                             "-storepass", IcedTeaRuntime.TrustStorePassword,
-                         })
-                    psi.ArgumentList.Add(a);
-                psi.Environment.Clear();
-                foreach (var kv in runtime.BuildEnvironment(hostEnvironment)) psi.Environment[kv.Key] = kv.Value;
+            var error = Keytool.ImportCert(runtime, publisher.Certificate, "blpc-" + publisher.Sha256.Substring(0, 16),
+                runtime.TrustStoreFile, hostEnvironment);
+            if (error != null) throw new PublisherTrustException(error);
 
-                using var p = Process.Start(psi) ?? throw new PublisherTrustException("keytool could not be started.");
-                var stdout = p.StandardOutput.ReadToEndAsync();
-                var stderr = p.StandardError.ReadToEndAsync();
-                if (!p.WaitForExit(60_000)) { try { p.Kill(); } catch (InvalidOperationException) { } throw new PublisherTrustException("keytool timed out."); }
-                var output = stdout.Result + stderr.Result;
-                // "already exists" = bereits hinterlegt (z.B. Liste geloescht) -> ok
-                if (p.ExitCode != 0 && output.IndexOf("already exists", StringComparison.OrdinalIgnoreCase) < 0)
-                    throw new PublisherTrustException("keytool failed: " + output.Trim());
-
-                File.AppendAllText(Path.Combine(runtime.ItwConfigDir, PinnedListFile),
-                    $"{publisher.Sha256} {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ} {publisher.Name.Replace('\n', ' ')}\n");
-                log?.Invoke($"Publisher trusted: {publisher.Name} (SHA-256 {publisher.Sha256})");
-            }
-            finally
-            {
-                try { File.Delete(certFile); } catch (IOException) { }
-            }
+            File.AppendAllText(Path.Combine(runtime.ItwConfigDir, PinnedListFile),
+                $"{publisher.Sha256} {DateTime.UtcNow:yyyy-MM-ddTHH:mm:ssZ} {publisher.Name.Replace('\n', ' ')}\n");
+            log?.Invoke($"Publisher trusted: {publisher.Name} (SHA-256 {publisher.Sha256})");
         }
     }
 }
