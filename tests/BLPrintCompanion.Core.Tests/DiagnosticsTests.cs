@@ -43,6 +43,31 @@ namespace BLPrintCompanion.Core.Tests
         }
 
         [Fact]
+        public void Certificate_from_company_tls_inspection_is_named_not_flagged_as_expiring()
+        {
+            // Zscaler stellt bewusst kurzlebige Zertifikate aus (Log vom Firmen-PC: 13 Tage Restlaufzeit)
+            var r = ConnectionDiagnostics.EvaluateCertificate("erp.example.com", SslPolicyErrors.None, Now.AddDays(13), "Zscaler Root CA", Now);
+            Assert.Equal(CheckState.Ok, r.State);
+            Assert.Equal("DiagCertInspected", r.MessageKey);
+            Assert.Contains("Zscaler", r.Format("de"));
+
+            // Abgelaufen bleibt abgelaufen, auch hinter dem Web-Filter
+            var expired = ConnectionDiagnostics.EvaluateCertificate("erp.example.com", SslPolicyErrors.None, Now.AddDays(-1), "Zscaler Root CA", Now);
+            Assert.Equal("DiagCertExpired", expired.MessageKey);
+        }
+
+        [Theory]
+        [InlineData("Zscaler/6.2", "Zscaler")]
+        [InlineData("Zscaler Root CA", "Zscaler")]
+        [InlineData("Netskope Inc", "Netskope")]
+        [InlineData("SwissSign Gold CA - G2", null)]
+        [InlineData("Apache", null)]
+        [InlineData("", null)]
+        [InlineData(null, null)]
+        public void Security_proxies_are_recognised(string? text, string? expected)
+            => Assert.Equal(expected, SecurityProxies.Identify(text));
+
+        [Fact]
         public void Valid_certificate_message_names_root_and_end_date()
         {
             var r = ConnectionDiagnostics.EvaluateCertificate("erp.example.com", SslPolicyErrors.None, Now.AddDays(400), "SwissSign Gold CA - G2", Now);

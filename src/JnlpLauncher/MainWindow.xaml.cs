@@ -511,7 +511,8 @@ namespace JnlpLauncher
                 if (file.Info.MainJar is { } mainJar)
                 {
                     SetStatus(() => T("StatusCheckingPublisher"), StatusKind.Busy);
-                    var publisher = await PublisherTrust.FetchAsync(JarHttp, mainJar, _settings!);
+                    var publisher = await PublisherTrust.FetchAsync(JarHttp, mainJar, _settings!,
+                        Unpacker(file.Info), m => _log.Info(m));
                     if (publisher == null)
                         _log.Warn("Main jar is not signed.");
                     else if (!PublisherTrust.IsTrusted(_runtime, publisher))
@@ -559,7 +560,10 @@ namespace JnlpLauncher
                 _log.Error($"Publisher check failed: {ex}");
                 SetStatus(() => T("StatusLaunchFailed"), StatusKind.Error);
                 var jar = file.Info.MainJar is { } u ? JnlpInspector.Redact(u.AbsoluteUri) : "?";
-                ShowMessage(MessageKind.Error, T("LaunchErrorTitle"), TF("PublisherFailed", jar), Detail(ex));
+                var text = ex is PublisherTrustException { BlockedBy: { } proxy }
+                    ? TF("PublisherBlocked", jar, proxy)
+                    : TF("PublisherFailed", jar);
+                ShowMessage(MessageKind.Error, T("LaunchErrorTitle"), text, Detail(ex));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Win32Exception)
             {
@@ -886,7 +890,8 @@ namespace JnlpLauncher
 
                 // Ist eine freigegebene BL-Datei geladen: auch deren Druckanwendung (Haupt-Jar) pruefen
                 if (_checked is { IsTrusted: true, Info.MainJar: { } mainJar } && _settings != null)
-                    results.Add(await ConnectionDiagnostics.CheckPublisherAsync(JarHttp, mainJar, _settings));
+                    results.Add(await ConnectionDiagnostics.CheckPublisherAsync(JarHttp, mainJar, _settings,
+                        unpack: Unpacker(_checked.Info)));
             }
             finally
             {
@@ -1351,6 +1356,18 @@ namespace JnlpLauncher
                 StatusKind.Error => "DangerText",
                 _ => "TextTertiary",
             });
+        }
+
+        /// <summary>
+        /// Pack200-Entpacker fuer die Herausgeber-Pruefung, wenn die JNLP Pack200 erlaubt (dann laedt auch
+        /// IcedTea-Web die .pack.gz-Fassung). Arbeitsordner im privaten Datenordner.
+        /// </summary>
+        private Pack200Unpacker? Unpacker(JnlpInfo info)
+        {
+            if (!info.PackEnabled || !System.IO.File.Exists(_runtime.Unpack200Exe)) return null;
+            var exe = _runtime.Unpack200Exe;
+            var work = System.IO.Path.Combine(App.DataDir, "temp", "pack200");
+            return (packed, ct) => PublisherTrust.Unpack200Async(exe, work, packed, ct);
         }
 
         private static HttpClient CreateHttpClient(HttpMessageHandler handler, TimeSpan timeout)
