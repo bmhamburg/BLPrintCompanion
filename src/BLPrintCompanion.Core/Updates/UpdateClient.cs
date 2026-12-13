@@ -57,8 +57,10 @@ namespace BLPrintCompanion.Core.Updates
         public Uri SignatureUrl => new($"https://github.com/{Repository}/releases/latest/download/{UpdateManifest.SignatureFileName}");
         public Uri ReleasesPage => new($"https://github.com/{Repository}/releases/latest");
 
-        public Uri PackageUrl(UpdateManifest m) =>
-            new($"https://github.com/{Repository}/releases/download/{Uri.EscapeDataString(m.Tag)}/{Uri.EscapeDataString(m.Asset)}");
+        public Uri PackageUrl(UpdateManifest m) => PackageUrl(m, m.FullPackage);
+
+        public Uri PackageUrl(UpdateManifest m, UpdatePackage package) =>
+            new($"https://github.com/{Repository}/releases/download/{Uri.EscapeDataString(m.Tag)}/{Uri.EscapeDataString(package.Asset)}");
 
         /// <param name="current">Version der laufenden App.</param>
         /// <param name="trustedSigner">Signaturzertifikat der laufenden EXE, oder null wenn unsigniert.</param>
@@ -87,16 +89,21 @@ namespace BLPrintCompanion.Core.Updates
                 : new UpdateCheckResult(UpdateCheckStatus.Available, manifest, "signature verified");
         }
 
-        /// <summary>Laedt das Paket herunter und prueft den SHA-256 aus dem Manifest.</summary>
-        public async Task<string> DownloadAsync(UpdateManifest manifest, string targetDir,
+        /// <summary>Laedt das volle Paket herunter und prueft den SHA-256 aus dem Manifest.</summary>
+        public Task<string> DownloadAsync(UpdateManifest manifest, string targetDir,
+            IProgress<double>? progress = null, CancellationToken ct = default)
+            => DownloadAsync(manifest, manifest.FullPackage, targetDir, progress, ct);
+
+        /// <summary>Laedt ein Paket des Releases herunter und prueft dessen SHA-256 aus dem Manifest.</summary>
+        public async Task<string> DownloadAsync(UpdateManifest manifest, UpdatePackage package, string targetDir,
             IProgress<double>? progress = null, CancellationToken ct = default)
         {
             Directory.CreateDirectory(targetDir);
-            var target = Path.Combine(targetDir, manifest.Asset);
+            var target = Path.Combine(targetDir, package.Asset);
             var tmp = target + ".part";
             try
             {
-            using (var resp = await _http.GetAsync(PackageUrl(manifest), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+            using (var resp = await _http.GetAsync(PackageUrl(manifest, package), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
             {
                 resp.EnsureSuccessStatusCode();
                 EnsureHttps(resp);
@@ -121,10 +128,10 @@ namespace BLPrintCompanion.Core.Updates
                 }
                 sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
                 var actual = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
-                if (actual != manifest.Sha256)
+                if (actual != package.Sha256)
                 {
                     File.Delete(tmp);
-                    throw new UpdateException($"SHA-256 mismatch (expected {manifest.Sha256}, got {actual}).");
+                    throw new UpdateException($"SHA-256 mismatch (expected {package.Sha256}, got {actual}).");
                 }
             }
 
