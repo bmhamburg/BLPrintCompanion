@@ -90,6 +90,9 @@ namespace BLPrintCompanion.Core
                || line.StartsWith("The 'Permissions' attribute", StringComparison.Ordinal)
                || Contains(line, "Firefox")                      // Proxy-Einstellungen nicht lesbar -> DIRECT
                || Contains(line, "could not be downloaded")      // pro Jar, Folgefehler
+               || Contains(line, "serialization filter")         // Info: Deserialisierungsfilter aktiv
+               || Contains(line, "ObjectInputFilter$Config")     // Kopfzeile dieser Info
+               || Contains(line, "ObjectInputStream filterCheck") // Kopfzeile einer Filtermeldung
                || (line.StartsWith("JAR ", StringComparison.Ordinal) && Contains(line, "not found"));
 
         /// <summary>Entfernt Query-Strings aus Adressen (koennen Sitzungsdaten enthalten).</summary>

@@ -30,6 +30,7 @@
     <Geometry x:Key="IconServer">M4,3.75 H20 V10.25 H4 Z M4,13.75 H20 V20.25 H4 Z M7.5,7 V7.01 M7.5,17 V17.01</Geometry>
     <Geometry x:Key="IconFolder">M3,6 V19 H21 V8.5 H11.5 L9.5,6 Z</Geometry>
     <Geometry x:Key="IconLink">M14,4 H20 V10 M20,4 L11,13 M18,14 V20 H4 V6 H10</Geometry>
+    <Geometry x:Key="IconChevron">M6,9 L12,15 L18,9</Geometry>
     <Geometry x:Key="IconSpinner">M9,2 A7,7 0 0 1 16,9</Geometry>
 
     <!-- Symbol als Linienzeichnung; Farbe ueber Foreground des umgebenden Elements -->

@@ -63,11 +63,16 @@ Eine `.jnlp`-Datei lädt Programmcode aus dem Internet und führt ihn aus. Desha
 | **Geprüfte Abhängigkeiten** | `build.ps1` lädt Temurin und IcedTea-Web nur mit SHA256-Prüfung (Temurin: Prüfsumme aus der Adoptium-API, IcedTea-Web: fest im Skript). |
 | **Signierte Updates** | Updates werden nur angeboten, wenn `release.json` mit **demselben Schlüssel** signiert ist wie die laufende EXE. `release.json` enthält den SHA256 des Update-Pakets. Wer nur Release-Dateien austauschen kann, aber `codesign.pfx` nicht besitzt, kann kein Update verteilen (siehe [Wo liegt der Signaturschlüssel?](#wo-liegt-der-signaturschlüssel)). |
 | **Keine Adminrechte** | Die EXE fordert per Manifest nie erhöhte Rechte an. |
+| **Schutz vor Schadobjekten** | Druckanwendungen wie der eDoc-Client lesen Druckdaten als serialisierte Java-Objekte und bringen Bibliotheken mit bekannten Gadget-Ketten mit (z. B. commons-collections 3.2.1). Java startet deshalb mit einem prozessweiten Deserialisierungsfilter (`jdk.serialFilter`), der diese Klassen sperrt. Es ist eine reine Sperrliste: Druckdaten (JasperPrint, Listen, `byte[]`) bleiben erlaubt. Abgewehrte Objekte stehen als Warnung im Log. |
+| **JNDI ohne Fremdcode** | JNDI darf keinen Code von fremden Adressen nachladen (`trustURLCodebase=false`, `useCodebaseOnly=true`), ausdrücklich gesetzt statt nur auf den Java-Standard verlassen. |
+| **Anmeldeticket nicht liegen lassen** | Die JNLP-Datei des ERP enthält Benutzerkennung und Sitzungstoken. Nach einem erfolgreichen Start wird sie aus dem **Download-Ordner** in den **Papierkorb** verschoben (wiederherstellbar). Dateien an anderen Orten bleiben unangetastet. Abschalten: `"recycleJnlpAfterLaunch": false` in `%LOCALAPPDATA%\BLPrintCompanion\preferences.json`. |
 
 **Bekannte Grenzen:**
 - Ist die installierte EXE **unsigniert**, gibt es keinen Schlüssel zum Prüfen. Updates werden dann nur über HTTPS und SHA256 abgesichert.
 - Jeder Herausgeber, dessen signiertes JAR auf einem freigegebenen Server liegt, wird vertraut. Die Freigabeliste ist also die eigentliche Grenze.
 - Eine erlaubte JNLP-Datei kann über `<extension>` eine weitere JNLP-Datei vom erlaubten Server nachladen. Deren Inhalt kann der Companion vor dem Start nicht prüfen.
+- Wohin sich die Druckanwendung **nach** dem Start verbindet, prüft der Companion nicht. Beim eDoc-Client steht diese Adresse verschlüsselt in der JNLP (`jnlp.ip`/`jnlp.port`).
+- Der Deserialisierungsfilter sperrt **bekannte** Gadget-Klassen. Er ersetzt nicht, dass der Hersteller seine Bibliotheken aktualisiert und eingehende Objekte selbst filtert.
 
 ### Freigabeliste: Ersteinrichtung beim ersten Start
 

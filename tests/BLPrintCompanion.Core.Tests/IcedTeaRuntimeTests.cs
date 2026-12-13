@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using BLPrintCompanion.Core;
 using Xunit;
 
@@ -121,10 +122,12 @@ namespace BLPrintCompanion.Core.Tests
             Assert.Equal(rt.JavaExe, psi.FileName);
             Assert.Contains("javaw", Path.GetFileName(psi.FileName));
             Assert.Equal(new[]
-            {
-                "-Xms64m", "-Xmx512m", "-Xbootclasspath/a:" + rt.JavawsJar, "-Dicedtea-web.bin.name=javaws",
-                "net.sourceforge.jnlp.runtime.Boot", "-Xnofork", "-headless", "/x/a.jnlp",
-            }, psi.ArgumentList);
+                {
+                    "-Xms64m", "-Xmx512m", "-Xbootclasspath/a:" + rt.JavawsJar, "-Dicedtea-web.bin.name=javaws",
+                }
+                .Concat(JvmHardening.JvmArguments())
+                .Concat(new[] { "net.sourceforge.jnlp.runtime.Boot", "-Xnofork", "-headless", "/x/a.jnlp" }),
+                psi.ArgumentList);
             Assert.False(psi.UseShellExecute);
             Assert.Equal(rt.XdgConfigHome, psi.Environment["XDG_CONFIG_HOME"]);
 
