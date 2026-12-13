@@ -64,7 +64,7 @@ MinVersion=10.0
 
 OutputDir={#OutputDir}
 OutputBaseFilename=BLPrintCompanion-Setup
-SetupIconFile=..\src\JnlpLauncher\ship.ico
+SetupIconFile=..\src\JnlpLauncher\app.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 WizardStyle=modern
