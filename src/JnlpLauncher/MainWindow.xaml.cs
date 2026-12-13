@@ -249,6 +249,9 @@ namespace JnlpLauncher
             TxtSecApp.Text = T("SecApp");
             TxtAppVersion.Text = TF("AppVersion", AppVersion);
             TxtOpenLogs.Text = T("OpenLogs");
+            TxtRecycleJnlp.Text = T("RecycleJnlp");
+            TxtRecycleJnlpHint.Text = T("RecycleJnlpHint");
+            System.Windows.Automation.AutomationProperties.SetName(ChkRecycleJnlp, T("RecycleJnlp"));
             TxtSecComponents.Text = T("SecComponents");
             TxtInstalledHdr.Text = T("Installed");
             TxtLatestHdr.Text = T("Latest");
@@ -783,10 +786,29 @@ namespace JnlpLauncher
         private void ShowSettings()
         {
             RenderServerList();
+            ChkRecycleJnlp.IsChecked = UserPreferences.Load(PreferencesFile).RecycleJnlpAfterLaunch != false;
             BuildLicenseLinks();
             ShowSheet(SettingsSheet);
             BtnSettingsClose.Focus();
             if (!_versionsLoaded) _ = LoadVersionsAsync();
+        }
+
+        /// <summary>Schalter in den Einstellungen: nur Benutzerklicks speichern (kein Checked-Ereignis beim Anzeigen).</summary>
+        private void ChkRecycleJnlp_Click(object sender, RoutedEventArgs e)
+        {
+            var on = ChkRecycleJnlp.IsChecked == true;
+            try
+            {
+                var prefs = UserPreferences.Load(PreferencesFile);
+                prefs.RecycleJnlpAfterLaunch = on;
+                prefs.Save(PreferencesFile);
+                _log.Info($"Setting changed: move JNLP to the recycle bin after start = {on}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.Warn($"Preferences not saved: {ex.Message}");
+                ChkRecycleJnlp.IsChecked = !on;
+            }
         }
 
         private void RenderServerList()
