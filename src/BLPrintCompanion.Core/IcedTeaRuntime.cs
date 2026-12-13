@@ -178,6 +178,7 @@ namespace BLPrintCompanion.Core
             if (info?.MaxHeap is { } xmx) psi.ArgumentList.Add("-Xmx" + xmx);
             psi.ArgumentList.Add("-Xbootclasspath/a:" + string.Join(Path.PathSeparator, BootClassPath()));
             psi.ArgumentList.Add("-Dicedtea-web.bin.name=javaws");
+            foreach (var arg in JvmHardening.JvmArguments()) psi.ArgumentList.Add(arg);
             psi.ArgumentList.Add(MainClass);
             psi.ArgumentList.Add("-Xnofork");
             psi.ArgumentList.Add("-headless");

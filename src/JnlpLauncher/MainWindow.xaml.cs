@@ -200,7 +200,12 @@ namespace JnlpLauncher
             if (sender is not RadioButton { Tag: string lang } || lang == _lang || !UiText.Languages.Contains(lang)) return;
             _lang = lang;
             App.Language = lang;
-            try { new UserPreferences { Language = lang }.Save(PreferencesFile); }
+            try
+            {
+                var prefs = UserPreferences.Load(PreferencesFile);
+                prefs.Language = lang;
+                prefs.Save(PreferencesFile);
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.Warn($"Preferences not saved: {ex.Message}"); }
             ApplyLanguage();
         }
@@ -466,6 +471,7 @@ namespace JnlpLauncher
         private async void BtnLaunch_Click(object sender, RoutedEventArgs e)
         {
             var file = _checked;
+            var sourcePath = _selectedPath;
             if (file is not { IsTrusted: true, Content: not null, Info: not null } || _busy || !_runtimeReady) return;
 
             SetBusy(true);
@@ -511,7 +517,10 @@ namespace JnlpLauncher
 
                 // Kurz warten: Ein Fehler beim Start (z.B. Netzwerk) kommt meist sofort
                 if (await Task.WhenAny(exitTask, Task.Delay(StartupGrace)) != exitTask)
+                {
                     SetStatus(() => T("StatusStarted"), StatusKind.Success);
+                    RecycleSourceJnlp(sourcePath);
+                }
                 SetBusy(false);
                 await monitor;
             }
@@ -534,6 +543,20 @@ namespace JnlpLauncher
                 if (staged != null) IcedTeaRuntime.DeleteStaged(staged);
                 if (_busy) SetBusy(false);
             }
+        }
+
+        /// <summary>
+        /// Die Original-JNLP enthaelt Sitzungsdaten (wie ein Anmeldeticket). Nach erfolgreichem Start
+        /// wandert sie aus dem Download-Ordner in den Papierkorb; der Inhalt bleibt fuer einen
+        /// erneuten Start im Speicher. Abschaltbar in preferences.json.
+        /// </summary>
+        private void RecycleSourceJnlp(string? path)
+        {
+            if (UserPreferences.Load(PreferencesFile).RecycleJnlpAfterLaunch == false) return;
+            if (!JnlpHygiene.ShouldRecycle(path, RecycleBin.DownloadsFolder())) return;
+            var error = RecycleBin.TrySend(path!);
+            if (error == null) _log.Info($"JNLP moved to the recycle bin (contains session data): {System.IO.Path.GetFileName(path)}");
+            else _log.Warn($"JNLP could not be moved to the recycle bin: {error}");
         }
 
         /// <summary>Wartet auf das Ende der Druckanwendung und wertet die Ausgabe aus.</summary>
@@ -585,6 +608,8 @@ namespace JnlpLauncher
                 lock (_sb)
                 {
                     if (_lines++ < MaxLoggedLines) _log.Info("[java] " + LaunchErrorTranslator.RedactUrls(line));
+                    if (JvmHardening.IsRejection(line))
+                        _log.Warn("Deserialization blocked by the security filter: " + LaunchErrorTranslator.RedactUrls(line));
                     if (_sb.Length < MaxCapturedOutput) _sb.AppendLine(line);
                 }
             }
@@ -943,8 +968,9 @@ namespace JnlpLauncher
             // Unsignierte Installation: kein Schluessel fuer die Signaturpruefung. Das Paket wird trotzdem
             // direkt eingespielt, geprueft ueber HTTPS (nur github.com/<Repository>) und den SHA-256 aus
             // release.json - dieselbe Vertrauensbasis wie beim ersten Download der App.
-            var confirm = _update.Status == UpdateCheckStatus.AvailableUnverified ? "UpdateUnverified" : "UpdateConfirm";
-            ShowMessage(MessageKind.Info, T("UpdateTitle"), TF(confirm, version),
+            // Der Signaturhinweis steht hinter "Weitere Informationen", damit die Rueckfrage kurz bleibt.
+            var note = _update.Status == UpdateCheckStatus.AvailableUnverified ? T("UpdateUnsignedNote") : null;
+            ShowMessage(MessageKind.Info, T("UpdateTitle"), TF("UpdateConfirm", version), note: note,
                 primaryText: T("UpdateInstall"), primary: () => _ = InstallUpdateAsync(client, manifest),
                 secondaryText: T("Later"));
         }
@@ -1018,10 +1044,15 @@ namespace JnlpLauncher
         private void CloseSheets_Click(object sender, RoutedEventArgs e) => CloseSheets();
 
         private void ShowMessage(MessageKind kind, string title, string body, string? details = null,
-            string? primaryText = null, Action? primary = null, string? secondaryText = null, Action? secondary = null)
+            string? primaryText = null, Action? primary = null, string? secondaryText = null, Action? secondary = null,
+            string? note = null)
         {
             TxtMsgTitle.Text = title;
             TxtMsgBody.Text = body;
+            MsgNotePanel.Visibility = string.IsNullOrEmpty(note) ? Visibility.Collapsed : Visibility.Visible;
+            TxtMsgNote.Text = note ?? string.Empty;
+            TxtMsgNoteToggle.Text = T("MoreInfo");
+            SetNoteExpanded(false);
             MsgDetailsPanel.Visibility = string.IsNullOrEmpty(details) ? Visibility.Collapsed : Visibility.Visible;
             TxtMsgDetails.Text = details ?? string.Empty;
             TxtMsgCopy.Text = T("CopyDetails");
@@ -1057,6 +1088,15 @@ namespace JnlpLauncher
             var action = _msgSecondaryAction;
             CloseSheets();
             action?.Invoke();
+        }
+
+        private void BtnMsgNote_Click(object sender, RoutedEventArgs e) =>
+            SetNoteExpanded(TxtMsgNote.Visibility != Visibility.Visible);
+
+        private void SetNoteExpanded(bool expanded)
+        {
+            TxtMsgNote.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            MsgNoteChevron.Angle = expanded ? 0 : -90;
         }
 
         private void BtnMsgCopy_Click(object sender, RoutedEventArgs e)

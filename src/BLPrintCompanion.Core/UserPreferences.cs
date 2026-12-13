@@ -17,6 +17,14 @@ namespace BLPrintCompanion.Core
         [JsonPropertyName("language")]
         public string? Language { get; set; }
 
+        /// <summary>
+        /// JNLP-Dateien aus dem Download-Ordner nach erfolgreichem Start in den Papierkorb verschieben
+        /// (sie enthalten Sitzungsdaten). Standard: ja. Abschalten mit <c>"recycleJnlpAfterLaunch": false</c>.
+        /// </summary>
+        [JsonPropertyName("recycleJnlpAfterLaunch")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? RecycleJnlpAfterLaunch { get; set; }
+
         public static UserPreferences Load(string path)
         {
             try

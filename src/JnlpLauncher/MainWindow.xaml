@@ -409,6 +409,22 @@
                         <TextBlock x:Name="TxtMsgTitle" Style="{StaticResource SubtitleText}" FontSize="19" FontWeight="ExtraBold" VerticalAlignment="Center"/>
                     </StackPanel>
                     <TextBlock x:Name="TxtMsgBody" Style="{StaticResource BodyText}"/>
+                    <!-- Aufklappbarer Zusatzhinweis (z. B. Signaturhinweis beim Programm-Update) -->
+                    <StackPanel x:Name="MsgNotePanel" Margin="0,8,0,0" Visibility="Collapsed">
+                        <Button x:Name="BtnMsgNote" Style="{StaticResource LinkButton}" Margin="-6,0,0,0" Click="BtnMsgNote_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource IconChevron}" Style="{StaticResource Icon}" Width="12" Height="12"
+                                      StrokeThickness="2.4" Margin="0,0,6,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                    <Path.RenderTransform>
+                                        <RotateTransform x:Name="MsgNoteChevron" Angle="-90"/>
+                                    </Path.RenderTransform>
+                                </Path>
+                                <TextBlock x:Name="TxtMsgNoteToggle" TextWrapping="NoWrap"/>
+                            </StackPanel>
+                        </Button>
+                        <TextBlock x:Name="TxtMsgNote" Style="{StaticResource CaptionText}" TextWrapping="Wrap" LineHeight="18"
+                                   Margin="0,4,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
                     <StackPanel x:Name="MsgDetailsPanel" Margin="0,14,0,0" Visibility="Collapsed">
                         <TextBox x:Name="TxtMsgDetails" Style="{StaticResource InputBox}" IsReadOnly="True" FontSize="12"
                                  TextWrapping="Wrap" MaxHeight="120" Foreground="{DynamicResource TextSecondary}"/>
