@@ -3,10 +3,12 @@ using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -22,6 +24,8 @@ using System.Windows.Shapes;
 using BLPrintCompanion.Core;
 using BLPrintCompanion.Core.Updates;
 using Microsoft.Win32;
+// Path meint hier immer System.IO.Path; die WPF-Form wird als System.Windows.Shapes.Path ausgeschrieben
+using Path = System.IO.Path;
 
 namespace JnlpLauncher
 {
@@ -47,8 +51,8 @@ namespace JnlpLauncher
         private const int MaxLoggedLines = 400;
 
         private static readonly string[] ServerFileExtensions = { ".txt", ".json", ".blserver" };
-        private static string UserServerFile => System.IO.Path.Combine(App.DataDir, CompanionSettings.LocalFileName);
-        private static string PreferencesFile => System.IO.Path.Combine(App.DataDir, UserPreferences.FileName);
+        private static string UserServerFile => Path.Combine(App.DataDir, CompanionSettings.LocalFileName);
+        private static string PreferencesFile => Path.Combine(App.DataDir, UserPreferences.FileName);
 
         private readonly FileLogger _log = App.Log;
         private readonly IcedTeaRuntime _runtime;
@@ -71,6 +75,8 @@ namespace JnlpLauncher
         // Statuszeile (fuer Sprachwechsel neu aufbauen)
         private Func<string>? _statusText;
         private StatusKind _statusKind;
+        /// <summary>Status vor dem Oeffnen der Einrichtung: wird beim Abbrechen wiederhergestellt.</summary>
+        private (Func<string> Text, StatusKind Kind)? _statusBeforeSetup;
 
         // Meldungsfenster
         private Action? _msgPrimaryAction, _msgSecondaryAction;
@@ -91,12 +97,11 @@ namespace JnlpLauncher
             InitializeComponent();
             _initialFile = initialFile;
             _launchOnOpenPath = string.IsNullOrWhiteSpace(initialFile) ? null : initialFile;
-            _runtime = new IcedTeaRuntime(System.IO.Path.Combine(App.AppDir, "engine_room", "runtime"), App.DataDir);
+            _runtime = new IcedTeaRuntime(Path.Combine(App.AppDir, "engine_room", "runtime"), App.DataDir);
 
             _log.Info($"=== {ProductName} v{AppVersion} started ===");
             _log.Info($"AppDir: {App.AppDir} | DataDir: {App.DataDir}");
 
-            Title = ProductName;
             TxtAppName.Text = ProductName;
             TxtVersion.Text = "v" + AppVersion;
             // Sprachnamen stehen immer in der eigenen Sprache (wie in Windows)
@@ -104,7 +109,7 @@ namespace JnlpLauncher
             SetAccessibleName(LangEn, "English");
             SetAccessibleName(LangFr, "Français");
 
-            _lang = UserPreferences.Load(PreferencesFile).Language ?? UiText.DefaultLanguage(System.Globalization.CultureInfo.CurrentUICulture);
+            _lang = UserPreferences.Load(PreferencesFile).Language ?? UiText.DefaultLanguage(CultureInfo.CurrentUICulture);
             App.Language = _lang;
             (_lang switch { "de" => LangDe, "fr" => LangFr, _ => LangEn }).IsChecked = true;
 
@@ -197,10 +202,10 @@ namespace JnlpLauncher
         /// </summary>
         private void LoadSettings()
         {
-            var engineRoom = System.IO.Path.Combine(App.AppDir, "engine_room");
+            var engineRoom = Path.Combine(App.AppDir, "engine_room");
             _settings = CompanionSettings.Load(
-                System.IO.Path.Combine(engineRoom, CompanionSettings.FileName),
-                System.IO.Path.Combine(engineRoom, CompanionSettings.LocalFileName),
+                Path.Combine(engineRoom, CompanionSettings.FileName),
+                Path.Combine(engineRoom, CompanionSettings.LocalFileName),
                 UserServerFile);
             _log.Info($"Trusted hosts: {string.Join(", ", _settings.TrustedHosts)} | managed={_settings.IsManaged} | allowHttp={_settings.AllowHttp}");
             if (_settings.UserFileError != null) _log.Warn($"User server file ignored: {_settings.UserFileError}");
@@ -268,7 +273,8 @@ namespace JnlpLauncher
             TxtLaunchOnOpenHint.Text = T("LaunchOnOpenHint");
             TxtAutoUpdate.Text = T("AutoUpdate");
             TxtAutoUpdateHint.Text = T("AutoUpdateHint");
-            System.Windows.Automation.AutomationProperties.SetName(ChkLaunchOnOpen, T("LaunchOnOpen"));
+            AutomationProperties.SetName(ChkLaunchOnOpen, T("LaunchOnOpen"));
+            AutomationProperties.SetName(ChkAutoUpdate, T("AutoUpdate"));
             TxtSecDiagnostics.Text = T("SecDiagnostics");
             TxtDiagIntro.Text = T("DiagIntro");
             TxtDiagRun.Text = _diagRunning ? T("DiagRunning") : T("DiagRun");
@@ -277,7 +283,7 @@ namespace JnlpLauncher
             RenderDiagnostics();
             TxtRecycleJnlp.Text = T("RecycleJnlp");
             TxtRecycleJnlpHint.Text = T("RecycleJnlpHint");
-            System.Windows.Automation.AutomationProperties.SetName(ChkRecycleJnlp, T("RecycleJnlp"));
+            AutomationProperties.SetName(ChkRecycleJnlp, T("RecycleJnlp"));
             TxtSecComponents.Text = T("SecComponents");
             TxtInstalledHdr.Text = T("Installed");
             TxtLatestHdr.Text = T("Latest");
@@ -316,7 +322,7 @@ namespace JnlpLauncher
             => files.FirstOrDefault(f => f.EndsWith(".jnlp", StringComparison.OrdinalIgnoreCase));
 
         private static string? FirstServerFile(string[] files)
-            => files.FirstOrDefault(f => ServerFileExtensions.Contains(System.IO.Path.GetExtension(f), StringComparer.OrdinalIgnoreCase));
+            => files.FirstOrDefault(f => ServerFileExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase));
 
         private void Window_DragOver(object sender, DragEventArgs e)
         {
@@ -392,7 +398,7 @@ namespace JnlpLauncher
 
         private static string DownloadsFolder()
         {
-            var downloads = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             return Directory.Exists(downloads) ? downloads : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         }
 
@@ -412,12 +418,12 @@ namespace JnlpLauncher
 
             if (result.IsTrusted)
             {
-                _log.Info($"Selected (trusted): {System.IO.Path.GetFileName(path)} | {result.Info?.Title} | {result.Info?.Codebase}");
-                SetStatus(() => TF("StatusSelected", System.IO.Path.GetFileName(path)), StatusKind.Success);
+                _log.Info($"Selected (trusted): {Path.GetFileName(path)} | {result.Info?.Title} | {result.Info?.Codebase}");
+                SetStatus(() => TF("StatusSelected", Path.GetFileName(path)), StatusKind.Success);
             }
             else
             {
-                _log.Warn($"BLOCKED: {System.IO.Path.GetFileName(path)} | verdict={result.Verdict} | detail={result.Detail}");
+                _log.Warn($"BLOCKED: {Path.GetFileName(path)} | verdict={result.Verdict} | detail={result.Detail}");
                 SetStatus(() => T("StatusBlocked"), StatusKind.Error);
             }
 
@@ -451,9 +457,9 @@ namespace JnlpLauncher
             FileCard.Visibility = Visibility.Visible;
             BtnOtherFile.Visibility = Visibility.Visible;
 
-            TxtFileName.Text = System.IO.Path.GetFileName(_selectedPath);
-            TxtFileFolder.Text = System.IO.Path.GetDirectoryName(_selectedPath) ?? string.Empty;
-            var ext = System.IO.Path.GetExtension(_selectedPath).TrimStart('.');
+            TxtFileName.Text = Path.GetFileName(_selectedPath);
+            TxtFileFolder.Text = Path.GetDirectoryName(_selectedPath) ?? string.Empty;
+            var ext = Path.GetExtension(_selectedPath).TrimStart('.');
             TxtFileExt.Text = ext.Length is > 0 and <= 5 ? ext.ToUpperInvariant() : "?";
             ValTitle.Text = _checked.Info?.Title ?? "?";
             ValVendor.Text = _checked.Info?.Vendor ?? "?";
@@ -480,7 +486,7 @@ namespace JnlpLauncher
         /// <summary>Grosse Ueberschrift: in welchem Schritt ist der Benutzer, was ist zu tun.</summary>
         private void RenderHero()
         {
-            var culture = System.Globalization.CultureInfo.GetCultureInfo(_lang);
+            var culture = CultureInfo.GetCultureInfo(_lang);
             string eyebrow, headline;
             if (_checked == null || _selectedPath == null)
                 (eyebrow, headline) = (TF("StepOf", 1), T("HeroEmpty"));
@@ -517,7 +523,11 @@ namespace JnlpLauncher
             if (file is not { IsTrusted: true, Content: not null, Info: not null } || _busy || !_runtimeReady) return;
 
             SetBusy(true);
+            // Nur solange dieser Start selbst "beschaeftigt" gesetzt hat, darf er es zuruecknehmen: Er wartet
+            // unten bis zum Ende der Druckanwendung - bis dahin kann laengst ein weiterer Start vorbereitet werden.
+            var holdsBusy = true;
             string? staged = null;
+            Process? unstarted = null;
             try
             {
                 // 1. Herausgeber pruefen und im isolierten Speicher hinterlegen (sonst: Sandbox)
@@ -549,7 +559,7 @@ namespace JnlpLauncher
                 var protocolFolder = SessionRejection.ProtocolFolder(
                     Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), file.Info.Environment);
                 var protocol = protocolFolder == null ? null : new SessionProtocolWatcher(protocolFolder);
-                var proc = new Process { StartInfo = psi };
+                var proc = unstarted = new Process { StartInfo = psi };
                 var rejected = 0;
                 void LoginRejected(string source)
                 {
@@ -560,6 +570,7 @@ namespace JnlpLauncher
                 proc.OutputDataReceived += (_, a) => output.Add(a.Data);
                 proc.ErrorDataReceived += (_, a) => output.Add(a.Data);
                 if (!proc.Start()) throw new InvalidOperationException("Java could not be started.");
+                unstarted = null; // laeuft: ab hier raeumt MonitorAsync auf
                 proc.BeginOutputReadLine();
                 proc.BeginErrorReadLine();
                 _runningApps++;
@@ -571,13 +582,19 @@ namespace JnlpLauncher
                 if (protocol != null) _ = WatchProtocolAsync(protocol, exitTask, () => LoginRejected("protocol"));
 
                 // Kurz warten: Ein Fehler beim Start (z.B. Netzwerk) kommt meist sofort
-                if (await Task.WhenAny(exitTask, Task.Delay(StartupGrace)) != exitTask)
+                var stillRunning = await Task.WhenAny(exitTask, Task.Delay(StartupGrace)) != exitTask;
+                if (stillRunning)
                 {
                     SetStatus(() => T("StatusStarted"), StatusKind.Success);
                     RecycleSourceJnlp(sourcePath);
                 }
+                holdsBusy = false;
                 SetBusy(false);
                 await monitor;
+                // Schon in der Wartezeit ohne Fehler beendet: MonitorAsync laesst den Status in Ruhe, solange
+                // "beschaeftigt" gesetzt ist - sonst bliebe "wird gestartet…" stehen
+                if (!stillRunning && !_busy && _statusKind == StatusKind.Busy)
+                    SetStatus(() => T("StatusFinished"), StatusKind.Neutral);
             }
             catch (Exception ex) when (ex is PublisherTrustException or HttpRequestException or TaskCanceledException)
             {
@@ -599,7 +616,8 @@ namespace JnlpLauncher
             finally
             {
                 if (staged != null) IcedTeaRuntime.DeleteStaged(staged);
-                if (_busy) SetBusy(false);
+                unstarted?.Dispose();
+                if (holdsBusy) SetBusy(false);
             }
         }
 
@@ -613,7 +631,7 @@ namespace JnlpLauncher
             if (!UserPreferences.Load(PreferencesFile).RecycleJnlp) return;
             if (!JnlpHygiene.ShouldRecycle(path, RecycleBin.DownloadsFolder())) return;
             var error = RecycleBin.TrySend(path!);
-            if (error == null) _log.Info($"JNLP moved to the recycle bin (contains session data): {System.IO.Path.GetFileName(path)}");
+            if (error == null) _log.Info($"JNLP moved to the recycle bin (contains session data): {Path.GetFileName(path)}");
             else _log.Warn($"JNLP could not be moved to the recycle bin: {error}");
         }
 
@@ -794,6 +812,8 @@ namespace JnlpLauncher
 
             TxtSetupInput.Text = string.Join(Environment.NewLine, ServerSetup.ReadSaved(UserServerFile));
             RenderSetupPreview();
+            if (SetupSheet.Visibility != Visibility.Visible && _statusText != null)
+                _statusBeforeSetup = (_statusText, _statusKind);
             ShowSheet(SetupSheet);
             SetStatus(() => T("StatusSetup"), StatusKind.Warning);
             TxtSetupInput.Focus();
@@ -853,7 +873,7 @@ namespace JnlpLauncher
                 ShowSetupFeedback(T("SetupFileUnreadable"), false);
                 return;
             }
-            _log.Info($"Server file loaded: {System.IO.Path.GetFileName(path)} | hosts={string.Join(", ", r.Hosts)} | invalid={r.Invalid.Count}");
+            _log.Info($"Server file loaded: {Path.GetFileName(path)} | hosts={string.Join(", ", r.Hosts)} | invalid={r.Invalid.Count}");
 
             if (r.LooksLikeJnlp) { ShowSetupFeedback(T("SetupIsJnlp"), false); return; }
             if (r.Hosts.Count == 0) { ShowSetupFeedback(T("SetupFileEmpty"), false); return; }
@@ -1042,7 +1062,7 @@ namespace JnlpLauncher
             var info = new SupportInfo(
                 AppVersion,
                 _lang,
-                $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription} ({System.Runtime.InteropServices.RuntimeInformation.OSArchitecture})",
+                $"{RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})",
                 App.AppDir,
                 RuntimeVersions.ReadInstalledJreVersion(_runtime.JreDir),
                 RuntimeVersions.ReadInstalledIcedTeaVersion(_runtime.IcedTeaDir),
@@ -1058,7 +1078,7 @@ namespace JnlpLauncher
                 TxtDiagFeedback.Visibility = Visibility.Visible;
                 _log.Info($"Support report copied ({report.Length} characters)");
             }
-            catch (System.Runtime.InteropServices.COMException ex)
+            catch (COMException ex)
             {
                 // Zwischenablage gerade von einem anderen Programm belegt
                 _log.Warn($"Clipboard not available: {ex.Message}");
@@ -1231,7 +1251,8 @@ namespace JnlpLauncher
 
         private void StartBackgroundDownload()
         {
-            if (_preparing != null || _prepared != null) return;
+            // Ein bereits beendeter Versuch (auch ein sofort gescheiterter) sperrt keinen neuen
+            if (_preparing is { IsCompleted: false } || _prepared != null) return;
             if (_update?.Manifest is not { } manifest || _settings?.UpdateRepository is not { } repo) return;
             if (!UserPreferences.Load(PreferencesFile).AutoUpdateEnabled) return;
             if (!UpdateInstaller.CanUpdateInPlace(App.AppDir)) return;
@@ -1253,17 +1274,13 @@ namespace JnlpLauncher
             {
                 _log.Info($"Background update download skipped: {ex.Message}");
             }
-            finally
-            {
-                _preparing = null;
-            }
         }
 
         /// <summary>Gleiche Java-Laufzeit wie im Release: nur das kleinere Programmpaket laden, sonst das volle.</summary>
         private async Task<(string Zip, UpdatePackage Package)> DownloadPackageAsync(UpdateClient client, UpdateManifest manifest,
             IProgress<double>? progress)
         {
-            var updatesDir = System.IO.Path.Combine(App.DataDir, "updates");
+            var updatesDir = Path.Combine(App.DataDir, "updates");
             var installedJava = RuntimeVersions.ReadInstalledJreVersion(_runtime.JreDir);
             var installedIcedTea = RuntimeVersions.ReadInstalledIcedTeaVersion(_runtime.IcedTeaDir);
             var package = manifest.SelectPackage(installedJava, installedIcedTea);
@@ -1285,19 +1302,21 @@ namespace JnlpLauncher
         /// <summary>Laeuft noch eine Druckanwendung aus dem eigenen Java (auch aus einem anderen Fenster)?</summary>
         private bool RuntimeInUse()
         {
-            var jre = System.IO.Path.GetFullPath(_runtime.JreDir);
-            foreach (var p in Process.GetProcessesByName("javaw").Concat(Process.GetProcessesByName("java")))
+            // Mit abschliessendem Trennzeichen: ein Nachbarordner wie "jre8-alt" zaehlt nicht
+            var jre = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_runtime.JreDir)) + Path.DirectorySeparatorChar;
+            var processes = Process.GetProcessesByName("javaw").Concat(Process.GetProcessesByName("java")).ToList();
+            try
             {
-                using (p)
+                return processes.Any(p =>
                 {
-                    try
-                    {
-                        if (p.MainModule?.FileName is { } exe && exe.StartsWith(jre, StringComparison.OrdinalIgnoreCase)) return true;
-                    }
-                    catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { }
-                }
+                    try { return p.MainModule?.FileName is { } exe && exe.StartsWith(jre, StringComparison.OrdinalIgnoreCase); }
+                    catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { return false; }
+                });
             }
-            return false;
+            finally
+            {
+                foreach (var p in processes) p.Dispose();
+            }
         }
 
         protected override void OnClosing(CancelEventArgs e)
@@ -1386,7 +1405,7 @@ namespace JnlpLauncher
                 SetStatus(() => TF("UpdateDownloading", 0d), StatusKind.Busy);
 
                 // Laeuft der Download im Hintergrund schon: abwarten und dessen Paket nehmen
-                if (_preparing is { } running) await running;
+                if (_preparing is { IsCompleted: false } running) await running;
                 string zip;
                 UpdatePackage package;
                 if (_prepared is { } ready && ready.Manifest.Version == manifest.Version
@@ -1412,7 +1431,7 @@ namespace JnlpLauncher
                 try { File.Delete(zip); } catch (IOException) { }
 
                 _log.Info($"Update to {FormatVersion(manifest.Version)} installed - restarting");
-                Process.Start(new ProcessStartInfo(System.IO.Path.Combine(App.AppDir, UpdateInstaller.ExeName))
+                Process.Start(new ProcessStartInfo(Path.Combine(App.AppDir, UpdateInstaller.ExeName))
                 {
                     UseShellExecute = false,
                     WorkingDirectory = App.AppDir,
@@ -1446,10 +1465,16 @@ namespace JnlpLauncher
 
         private void CloseSheets()
         {
+            var closingSetup = SetupSheet.Visibility == Visibility.Visible;
             SetupSheet.Visibility = SettingsSheet.Visibility = MessageSheet.Visibility = Visibility.Collapsed;
             Scrim.Visibility = Visibility.Collapsed;
             MainRoot.IsEnabled = true;
             _msgPrimaryAction = _msgSecondaryAction = null;
+
+            // Einrichtung geschlossen: den Status von davor zurueckholen (z.B. "blockiert" oder "ausgewaehlt"),
+            // sonst bliebe "Einrichtung" stehen, obwohl sie abgebrochen wurde
+            if (closingSetup && _statusBeforeSetup is { } before) SetStatus(before.Text, before.Kind);
+            if (closingSetup) _statusBeforeSetup = null;
 
             if (_settings is { HasTrustedHosts: false } && _runtimeReady)
                 SetStatus(() => T("StatusSetup"), StatusKind.Warning);
@@ -1524,7 +1549,7 @@ namespace JnlpLauncher
                 Clipboard.SetText($"{ProductName} {AppVersion}\n{TxtMsgTitle.Text}\n{TxtMsgBody.Text}\n\n{TxtMsgDetails.Text}");
                 TxtMsgCopy.Text = T("Copied");
             }
-            catch (System.Runtime.InteropServices.COMException) { }
+            catch (COMException) { }
         }
 
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -1560,7 +1585,7 @@ namespace JnlpLauncher
         {
             if (kind == MessageKind.Info) return;
             if (!wasHidden && IsActive && WindowState != WindowState.Minimized) return;
-            _notifier ??= new TrayNotifier(this, "BL Print Companion");
+            _notifier ??= new TrayNotifier(this, ProductName);
             var text = body.Replace("\r", string.Empty).Split("\n\n")[0];
             var shown = _notifier.Show(title, text, kind == MessageKind.Error ? TrayNotifier.Level.Error : TrayNotifier.Level.Warning);
             _log.Info(shown ? $"Windows notification shown: {title}" : $"Windows notification not possible: {title}");
@@ -1591,9 +1616,9 @@ namespace JnlpLauncher
         /// </summary>
         private Pack200Unpacker? Unpacker(JnlpInfo info)
         {
-            if (!info.PackEnabled || !System.IO.File.Exists(_runtime.Unpack200Exe)) return null;
+            if (!info.PackEnabled || !File.Exists(_runtime.Unpack200Exe)) return null;
             var exe = _runtime.Unpack200Exe;
-            var work = System.IO.Path.Combine(App.DataDir, "temp", "pack200");
+            var work = Path.Combine(App.DataDir, "temp", "pack200");
             return (packed, ct) => PublisherTrust.Unpack200Async(exe, work, packed, ct);
         }
 
