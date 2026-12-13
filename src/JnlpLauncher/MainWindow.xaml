@@ -348,12 +348,29 @@
                             <!-- Programm -->
                             <TextBlock x:Name="TxtSecApp" Style="{StaticResource SectionText}"/>
                             <Border Style="{StaticResource Panel}">
-                                <Grid>
-                                    <TextBlock x:Name="TxtAppVersion" Style="{StaticResource BodyText}" VerticalAlignment="Center"/>
-                                    <Button x:Name="BtnOpenLogs" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Click="BtnOpenLogs_Click">
-                                        <TextBlock x:Name="TxtOpenLogs" TextWrapping="NoWrap"/>
-                                    </Button>
-                                </Grid>
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock x:Name="TxtAppVersion" Style="{StaticResource BodyText}" VerticalAlignment="Center"/>
+                                        <Button x:Name="BtnOpenLogs" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right" Click="BtnOpenLogs_Click">
+                                            <TextBlock x:Name="TxtOpenLogs" TextWrapping="NoWrap"/>
+                                        </Button>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerStroke}" Margin="0,14"/>
+                                    <!-- JNLP-Datei nach dem Start in den Papierkorb (enthaelt Sitzungsdaten) -->
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock x:Name="TxtRecycleJnlp" Style="{StaticResource BodyText}" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="TxtRecycleJnlpHint" Style="{StaticResource CaptionText}" TextWrapping="Wrap"
+                                                       LineHeight="18" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkRecycleJnlp" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
+                                                  VerticalAlignment="Top" Margin="0,2,0,0" Click="ChkRecycleJnlp_Click"/>
+                                    </Grid>
+                                </StackPanel>
                             </Border>
 
                             <!-- Komponenten -->

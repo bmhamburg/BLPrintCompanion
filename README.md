@@ -1,274 +1,282 @@
 # BL Print Companion
 
-**Drag & Drop-Starter für Java-Web-Start-Anwendungen (JNLP), ohne Administratorrechte.**
+**Drag-and-drop launcher for Java Web Start applications (JNLP), no administrator rights required.**
 
-Manche ERP-Systeme drucken Bill of Ladings über eine kleine Java-8-Anwendung, die als `.jnlp`-Datei ausgeliefert wird. Seit Oracle Java Web Start abgeschafft hat, müssen Anwender dafür OpenWebStart oder IcedTea-Web selbst installieren und einrichten. In der Praxis scheitert das oft.
+Some ERP systems print bills of lading through a small Java 8 application that is delivered as a `.jnlp` file. Since Oracle discontinued Java Web Start, users have to install and configure OpenWebStart or IcedTea-Web themselves, which often fails in practice.
 
-BL Print Companion bringt alles mit, was dafür nötig ist:
+BL Print Companion ships everything that is needed:
 
-- **Eclipse Temurin JDK 8** (portabel)
-- **IcedTea-Web** (nur die Java-Bibliothek `javaws.jar`; gestartet wird über das von der Eclipse Foundation signierte `javaw.exe`)
-- eine einfache Oberfläche: **Datei hineinziehen → Starten**, auf **Deutsch, Englisch und Französisch**, hell oder dunkel passend zu Windows
+- **Eclipse Temurin JDK 8** (portable)
+- **IcedTea-Web** (only the Java library `javaws.jar`; it is started through `javaw.exe`, which is signed by the Eclipse Foundation)
+- a simple interface: **drop the file → start**, in **English, German and French**, light or dark to match Windows
 
-Anwender müssen weder Java noch Web Start installieren oder konfigurieren: ein Setup per Doppelklick, ganz ohne Adminrechte.
-
----
-
-## Für Anwender
-
-### Installation (empfohlen)
-
-1. `BLPrintCompanion-Setup.exe` aus dem [neuesten Release](../../releases/latest) herunterladen und doppelklicken.
-2. Fertig. Das Setup braucht **keine Administratorrechte** und installiert nach `%LOCALAPPDATA%\Programs\BLPrintCompanion`. Es legt einen Startmenü-Eintrag an und auf Wunsch eine Desktop-Verknüpfung.
-3. `.jnlp`-Dateien öffnen sich danach per **Doppelklick** mit dem Companion (abwählbar im Setup).
-
-Das Setup erscheint in Deutsch, Englisch oder Französisch, passend zu Windows.
-
-**Deinstallieren:** Einstellungen → Apps → „BL Print Companion“. Die eingerichteten ERP-Server und die Spracheinstellung bleiben erhalten, falls später neu installiert wird (`%LOCALAPPDATA%\BLPrintCompanion\`).
-
-> Hatte jemand `.jnlp` vorher selbst einem anderen Programm zugewiesen (z. B. OpenWebStart), behält Windows diese Wahl. Dann einmal Rechtsklick auf die Datei → „Öffnen mit“ → „BL Print Companion“ → „Immer“.
-
-### Ohne Installation (portabel)
-
-1. `BLPrintCompanion.zip` herunterladen und **vollständig entpacken** (nicht aus dem ZIP heraus starten).
-2. `BLPrintCompanion.exe` starten.
-
-### Bedienung
-
-Die Bill-of-Lading-Datei aus dem ERP doppelklicken oder ins Fenster ziehen und auf **Drucken starten** klicken. Alternativ kann die `.jnlp`-Datei auch direkt auf `BLPrintCompanion.exe` gezogen werden.
-
-**Sprache:** Die App startet in der Sprache von Windows (Deutsch, Englisch oder Französisch, sonst Englisch). Oben rechts lässt sie sich umschalten; die Wahl wird gemerkt.
-
-**Updates:** Gibt es eine neue Version, erscheint oben rechts ein Knopf **„Update“**. Ein Klick lädt die neue Version, prüft sie und startet die App neu. Läuft die App aus einer ISO oder einem schreibgeschützten Ordner, öffnet sich stattdessen die Download-Seite.
-
-> **Windows 11 / Smart App Control:** Falls Windows den Start blockiert, einmalig `RUN THIS FIRST.cmd` ausführen (siehe [Signieren](#signieren)).
+Users don't have to install or configure Java or Web Start: one setup by double-click, no admin rights at all.
 
 ---
 
-## Sicherheitsmodell
+## For users
 
-Eine `.jnlp`-Datei lädt Programmcode aus dem Internet und führt ihn aus. Deshalb gilt:
+### Installation (recommended)
 
-| Schutz | Umsetzung |
+1. Download `BLPrintCompanion-Setup.exe` from the [latest release](../../releases/latest) and double-click it.
+2. Done. The setup needs **no administrator rights** and installs to `%LOCALAPPDATA%\Programs\BLPrintCompanion`. It creates a Start menu entry and, optionally, a desktop shortcut.
+3. From then on, `.jnlp` files open with the Companion on **double-click** (can be turned off in the setup).
+
+The setup appears in English, German or French, matching the Windows display language.
+
+**Uninstall:** Settings → Apps → "BL Print Companion". The configured ERP servers and the language choice are kept in case of a later reinstall (`%LOCALAPPDATA%\BLPrintCompanion\`).
+
+> If someone had previously assigned `.jnlp` to another program themselves (e.g. OpenWebStart), Windows keeps that choice. In that case: right-click the file → "Open with" → "BL Print Companion" → "Always".
+
+### Without installation (portable)
+
+1. Download `BLPrintCompanion.zip` and **extract it completely** (do not start it from inside the ZIP).
+2. Start `BLPrintCompanion.exe`.
+
+### Usage
+
+Double-click the bill of lading file from the ERP or drop it into the window, then click **Start printing**. You can also drop the `.jnlp` file directly onto `BLPrintCompanion.exe`.
+
+**Language:** The app starts in the Windows display language (English, German or French; otherwise English). It can be switched at the top right; the choice is remembered.
+
+**Updates:** When a new version is available, an **"Update"** button appears at the top right. One click downloads the new version, verifies it and restarts the app. If the app runs from an ISO or a read-only folder, the download page opens instead.
+
+> **Windows SmartScreen:** The setup is not signed with a publicly trusted certificate, so Windows may show "Unknown publisher" once. Choose "More info" → "Run anyway". See [Signing](#signing).
+
+---
+
+## Security model
+
+A `.jnlp` file downloads program code from the internet and runs it. Therefore:
+
+| Protection | Implementation |
 |---|---|
-| **Freigabeliste statt Warnung** | Gestartet wird nur, wenn **jede** Adresse in der Datei (`codebase`, `href`, `jar`, `nativelib`, `extension`, `icon`, …) per `https://` auf einem freigegebenen Server liegt (siehe unten). Alles andere wird **blockiert**, ohne „Trotzdem fortfahren“. |
-| **Echte XML-Prüfung** | Die Datei wird als XML gelesen, nicht per Textsuche. DTDs und externe Entitäten werden nie geladen (kein XXE). Lokale Pfade (`file:`, `C:\…`, UNC) und Adressen mit Benutzerdaten (`https://erp@evil…`) werden abgelehnt. |
-| **Keine Manipulation nach der Prüfung** | Gestartet wird eine private Kopie der **geprüften Bytes**, nicht die Originaldatei. |
-| **Isolierte Java-Konfiguration** | IcedTea-Web bekommt eigene Konfigurations- und Cache-Ordner unter `%LOCALAPPDATA%\BLPrintCompanion`. Die globalen Java-Einstellungen des Benutzers und andere Java-Anwendungen bleiben unberührt. |
-| **Keine Klick-Fallen** | Sicherheitsabfragen von IcedTea-Web werden nicht angezeigt, sondern automatisch **abgelehnt**. |
-| **Herausgeber-Prüfung** | Vor dem Start lädt die App das Haupt-JAR vom freigegebenen Server (nur `https://`, keine Weiterleitungen, max. 200 MB), liest das Signatur-Zertifikat und trägt **nur diesen Herausgeber** in die isolierte IcedTea-Vertrauensliste ein. Unsignierte JARs werden nicht vertrauenswürdig gemacht. |
-| **Nur signierte Programme starten** | Gestartet wird `javaw.exe` aus Temurin (signiert) mit `javaws.jar`. Die unsignierte `javaws.exe` von IcedTea wird nicht mehr ausgeliefert, damit Smart App Control sie nicht blockieren kann. |
-| **Keine Geheimnisse im Log** | Tokens und Parameter aus Adressen (`?jnlp.token=…`) werden in Logs, Meldungen und Fehlerdetails geschwärzt. |
-| **Saubere Umgebung** | Java startet mit einer minimalen Umgebung. `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `CLASSPATH` usw. aus dem Benutzerprofil werden nicht übernommen. |
-| **Geprüfte Abhängigkeiten** | `build.ps1` lädt Temurin und IcedTea-Web nur mit SHA256-Prüfung (Temurin: Prüfsumme aus der Adoptium-API, IcedTea-Web: fest im Skript). |
-| **Signierte Updates** | Updates werden nur angeboten, wenn `release.json` mit **demselben Schlüssel** signiert ist wie die laufende EXE. `release.json` enthält den SHA256 des Update-Pakets. Wer nur Release-Dateien austauschen kann, aber `codesign.pfx` nicht besitzt, kann kein Update verteilen (siehe [Wo liegt der Signaturschlüssel?](#wo-liegt-der-signaturschlüssel)). |
-| **Keine Adminrechte** | Die EXE fordert per Manifest nie erhöhte Rechte an. |
-| **Schutz vor Schadobjekten** | Druckanwendungen wie der eDoc-Client lesen Druckdaten als serialisierte Java-Objekte und bringen Bibliotheken mit bekannten Gadget-Ketten mit (z. B. commons-collections 3.2.1). Java startet deshalb mit einem prozessweiten Deserialisierungsfilter (`jdk.serialFilter`), der diese Klassen sperrt. Es ist eine reine Sperrliste: Druckdaten (JasperPrint, Listen, `byte[]`) bleiben erlaubt. Abgewehrte Objekte stehen als Warnung im Log. |
-| **JNDI ohne Fremdcode** | JNDI darf keinen Code von fremden Adressen nachladen (`trustURLCodebase=false`, `useCodebaseOnly=true`), ausdrücklich gesetzt statt nur auf den Java-Standard verlassen. |
-| **Anmeldeticket nicht liegen lassen** | Die JNLP-Datei des ERP enthält Benutzerkennung und Sitzungstoken. Nach einem erfolgreichen Start wird sie aus dem **Download-Ordner** in den **Papierkorb** verschoben (wiederherstellbar). Dateien an anderen Orten bleiben unangetastet. Abschalten: `"recycleJnlpAfterLaunch": false` in `%LOCALAPPDATA%\BLPrintCompanion\preferences.json`. |
+| **Allowlist instead of warnings** | A file is only started if **every** address in it (`codebase`, `href`, `jar`, `nativelib`, `extension`, `icon`, …) points via `https://` to an approved server (see below). Everything else is **blocked**, without a "continue anyway" option. |
+| **Real XML parsing** | The file is parsed as XML, not searched as text. DTDs and external entities are never loaded (no XXE). Local paths (`file:`, `C:\…`, UNC) and addresses with user info (`https://erp@evil…`) are rejected. |
+| **No tampering after the check** | What gets started is a private copy of the **checked bytes**, not the original file. |
+| **Isolated Java configuration** | IcedTea-Web gets its own configuration and cache folders under `%LOCALAPPDATA%\BLPrintCompanion`. The user's global Java settings and other Java applications are left untouched. |
+| **No click traps** | IcedTea-Web security prompts are not shown; they are automatically **denied**. |
+| **Publisher check** | Before starting, the app downloads the main JAR from the approved server (`https://` only, no redirects, max. 200 MB), reads its signing certificate and adds **only this publisher** to the isolated IcedTea trust store. Unsigned JARs are never made trusted. |
+| **Server certificate chains** | If the ERP server presents a cross-signed chain that IcedTea-Web's older validation cannot build (e.g. SwissSign), the app adds the root that Windows validated for that approved server to IcedTea's isolated CA store. Only for approved servers and only after a successful Windows validation. |
+| **Only signed programs are started** | The app starts `javaw.exe` from Temurin (signed) with `javaws.jar`. IcedTea's unsigned `javaws.exe` is not shipped, so Smart App Control cannot block it. |
+| **No secrets in logs** | Tokens and parameters in addresses (`?jnlp.token=…`) are redacted in logs, messages and error details. |
+| **Clean environment** | Java starts with a minimal environment. `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `CLASSPATH` etc. from the user profile are not passed on. |
+| **Protection against malicious objects** | Print applications such as the eDoc client read print data as serialized Java objects and ship libraries with known gadget chains (e.g. commons-collections 3.2.1). Java therefore starts with a process-wide deserialization filter (`jdk.serialFilter`) that blocks these classes. It is a pure blocklist: print data (JasperPrint, collections, `byte[]`) stays allowed. Blocked objects are logged as warnings. |
+| **JNDI without remote code** | JNDI may not load code from remote locations (`trustURLCodebase=false`, `useCodebaseOnly=true`), set explicitly instead of relying on the Java default. |
+| **Don't leave the login ticket lying around** | The ERP's JNLP file contains the user ID and session token. After a successful start it is moved from the **Downloads** folder to the **recycle bin** (recoverable). Files elsewhere are left alone. Can be switched off in the settings (gear icon → "Move the JNLP file to the recycle bin after starting"; stored as `"recycleJnlpAfterLaunch": false` in `%LOCALAPPDATA%\BLPrintCompanion\preferences.json`). |
+| **Verified dependencies** | `build.ps1` downloads Temurin and IcedTea-Web only with SHA-256 verification (Temurin: checksum from the Adoptium API, IcedTea-Web: pinned in the script). |
+| **Verified updates** | `release.json` contains the SHA-256 of the update package and is only downloaded via HTTPS from this repository. **Signed** installations additionally require `release.json` to be signed with **the same key** as the running EXE; whoever can only swap release files but does not own `codesign.pfx` cannot ship an update to them (see [Where does the signing key live?](#where-does-the-signing-key-live)). |
+| **No admin rights** | The EXE never requests elevation (manifest). |
 
-**Bekannte Grenzen:**
-- Ist die installierte EXE **unsigniert**, gibt es keinen Schlüssel zum Prüfen. Updates werden dann nur über HTTPS und SHA256 abgesichert.
-- Jeder Herausgeber, dessen signiertes JAR auf einem freigegebenen Server liegt, wird vertraut. Die Freigabeliste ist also die eigentliche Grenze.
-- Eine erlaubte JNLP-Datei kann über `<extension>` eine weitere JNLP-Datei vom erlaubten Server nachladen. Deren Inhalt kann der Companion vor dem Start nicht prüfen.
-- Wohin sich die Druckanwendung **nach** dem Start verbindet, prüft der Companion nicht. Beim eDoc-Client steht diese Adresse verschlüsselt in der JNLP (`jnlp.ip`/`jnlp.port`).
-- Der Deserialisierungsfilter sperrt **bekannte** Gadget-Klassen. Er ersetzt nicht, dass der Hersteller seine Bibliotheken aktualisiert und eingehende Objekte selbst filtert.
+**Known limits:**
+- If the installed EXE is **unsigned** (the current releases), there is no key to check against. Updates are then protected by HTTPS and SHA-256 only.
+- Every publisher whose signed JAR is hosted on an approved server is trusted. The allowlist is therefore the real boundary.
+- An approved JNLP file can load another JNLP file from the approved server via `<extension>`. The Companion cannot check that file's content before the start.
+- Where the print application connects **after** it has started is not checked. In the eDoc client this address is stored encrypted in the JNLP (`jnlp.ip`/`jnlp.port`).
+- The deserialization filter blocks **known** gadget classes. It does not replace the vendor updating its libraries and filtering incoming objects itself.
 
-### Freigabeliste: Ersteinrichtung beim ersten Start
+### Allowlist: setup on first start
 
-Das Repository und die Releases sind öffentlich und enthalten **keine** Server-Adressen. Beim ersten Start fragt die App deshalb nach den ERP-Servern:
+The repository and the releases are public and contain **no** server addresses. On first start the app therefore asks for the ERP servers:
 
-1. Die IT schickt dem Benutzer eine **Server-Datei** (Vorlage: [`config/server-list.example.txt`](config/server-list.example.txt)), z. B. `BL-Print-Server.txt`:
+1. IT sends the user a **server file** (template: [`config/server-list.example.txt`](config/server-list.example.txt)), e.g. `BL-Print-Server.txt`:
    ```
    erp.example.com
    erp-test.example.com
    ```
-2. Der Benutzer klickt **„Datei laden…“** oder zieht die Datei ins Fenster. Alternativ tippt oder kopiert er die Adressen ins Eingabefeld.
-3. Die App zeigt, welche Server freigegeben werden, und speichert sie mit **„Speichern“**.
+2. The user clicks **"Load file…"** or drops the file into the window. Alternatively they type or paste the addresses into the input box.
+3. The app shows which servers will be approved and stores them with **"Save"**.
 
 Details:
-- Akzeptiert werden Servernamen, komplette Links (`https://erp.example.com/app/…`, der Server wird herausgezogen), `*.example.com`, Kommentare mit `#` und das JSON-Format von `settings.local.json`. Der Dateiinhalt wird nur als Text gelesen, maximal 64 KB und 50 Server.
-- Abgelehnt werden IP-Adressen, `localhost`, Top-Level-Domains (`com`), Adressen mit Benutzerdaten (`https://erp@evil…`) und andere Protokolle. Solange ein Eintrag nicht erkannt wird, bleibt „Speichern“ gesperrt. Wird versehentlich eine BL-Datei geladen, sagt die App das.
-- Gespeichert wird in `%LOCALAPPDATA%\BLPrintCompanion\settings.local.json`. Updates und Neuinstallationen ändern daran nichts. Ändern lässt sich die Liste später über das Zahnrad → **„Ändern…“**.
-- Wird beim ersten Start eine BL-Datei geöffnet, erscheint zuerst die Einrichtung und danach die Datei.
+- Accepted: host names, full links (`https://erp.example.com/app/…`, the host is extracted), `*.example.com`, comments with `#`, and the JSON format of `settings.local.json`. The file is read as text only, max. 64 KB and 50 servers.
+- Rejected: IP addresses, `localhost`, top-level domains (`com`), addresses with user info (`https://erp@evil…`) and other protocols. As long as an entry is not recognized, "Save" stays disabled. If a BL file is loaded by mistake, the app says so.
+- Stored in `%LOCALAPPDATA%\BLPrintCompanion\settings.local.json`. Updates and reinstalls do not change it. The list can be edited later via the gear icon → **"Change…"**.
+- If a BL file is opened on first start, the setup appears first and the file afterwards.
 
-**Alternativ für die IT:** Ein Paket mit fertiger Freigabeliste baut `.\build.ps1 -Package Zip -LocalSettings` aus `config\settings.local.json` (Vorlage: `config/settings.local.example.json`, per `.gitignore` ausgeschlossen). Dann entfällt die Abfrage. Für solche Pakete wird kein `release.json` erzeugt, und in GitHub Actions ist `-LocalSettings` gesperrt.
+**Alternative for IT:** `.\build.ps1 -Package Zip -LocalSettings` builds a package with a preconfigured allowlist from `config\settings.local.json` (template: `config/settings.local.example.json`, excluded via `.gitignore`). Users then skip the setup. No `release.json` is created for such packages, and `-LocalSettings` is blocked in GitHub Actions.
 
-Geladen und zusammengeführt werden: `engine_room\settings.json` (Release) → `engine_room\settings.local.json` (internes Paket) → `%LOCALAPPDATA%\BLPrintCompanion\settings.local.json` (Ersteinrichtung).
+Loaded and merged in this order: `engine_room\settings.json` (release) → `engine_room\settings.local.json` (internal package) → `%LOCALAPPDATA%\BLPrintCompanion\settings.local.json` (first-start setup).
 
-> Die Freigabeliste schützt davor, dass eine **untergeschobene** BL-Datei Code von einem fremden Server startet. Wer einen Benutzer dazu bringt, einen fremden Server in die Einrichtung einzutragen, umgeht sie. Deshalb weist der Dialog darauf hin, nur Adressen der IT zu verwenden.
+> The allowlist protects against a **planted** BL file starting code from a foreign server. Talking a user into entering a foreign server during setup bypasses it, which is why the dialog tells users to only use addresses from IT.
 
 ---
 
-## Updates und Releases
+## Updates and releases
 
-### So funktioniert es
+### How it works
 
 ```
-GitHub Actions (wöchentlich oder manuell)
-  └─ neues Temurin JDK 8?  ──nein──▶ nichts tun
-        │ ja
+GitHub Actions (weekly or manually)
+  └─ new Temurin JDK 8?  ──no──▶ do nothing
+        │ yes
         ▼
-  build.ps1: Download + SHA256-Prüfung, Tests, Build, Signatur
+  build.ps1: download + SHA-256 check, tests, build, optional signing
         ▼
-  GitHub Release vJJJJ.M.T.N
-    ├─ BLPrintCompanion.zip       komplettes Paket
-    ├─ release.json               Version, SHA256 des ZIP, Komponenten
-    ├─ release.json.sig           Signatur von release.json
+  GitHub release vYYYY.M.D.N
+    ├─ BLPrintCompanion-Setup.exe  installer
+    ├─ BLPrintCompanion.zip        complete package
+    ├─ release.json                version, SHA-256 of the ZIP, components
+    ├─ release.json.sig            signature of release.json (signed builds only)
     └─ SHA256SUMS.txt
         ▼
-  App beim Start: …/releases/latest/download/release.json
-    ├─ neuer?  Signatur passt zum Zertifikat der eigenen EXE?
-    └─ ja ▶ Update-Knopf ▶ Download ▶ SHA256 prüfen ▶ Dateien tauschen ▶ Neustart
+  App at startup: …/releases/latest/download/release.json
+    ├─ newer?  (signed installation: signature matches the certificate of its own EXE?)
+    └─ yes ▶ Update button ▶ download ▶ verify SHA-256 ▶ swap files ▶ restart
 ```
 
-- Die App nutzt die Download-Links von GitHub, nicht die API. Dadurch gibt es **keine Rate-Limits**, auch wenn viele PCs hinter derselben Firmen-IP sitzen.
-- Beim Einspielen werden die alten Dateien in `*.old-update` umbenannt. Schlägt etwas fehl, wird **alles zurückgerollt**. `engine_room\logs` bleibt erhalten.
-- Läuft die Druckanwendung noch, wird das Update erst nach dem Schließen ausgeführt.
+- The app uses GitHub's download links, not the API, so there are **no rate limits**, even with many PCs behind the same company IP.
+- While installing, the old files are renamed to `*.old-update`. If anything fails, **everything is rolled back**. `engine_room\logs` is kept. Read-only files are handled.
+- If the print application is still running, the update waits until it is closed.
+- New Java versions reach users automatically with the next program update.
 
-### Einrichtung (einmalig)
+### Setup (one time)
 
-1. **Repository öffentlich machen.** Die App lädt Updates ohne Anmeldung herunter.
-2. **Standard-Branch prüfen.** Geplante Workflows laufen nur auf dem Standard-Branch (z. B. `main`), und Releases werden nur von dort erstellt.
-3. **Umgebung `release` anlegen** unter *Settings → Environments → New environment* und dort die **Environment-Secrets** eintragen (nicht als Repository-Secrets, dann bekommt nur der Release-Job sie):
-   - `CODESIGN_PFX_BASE64`: Inhalt von `codesign.pfx` als Base64:
+1. **Make the repository public.** The app downloads updates without signing in.
+2. **Check the default branch.** Scheduled workflows only run on the default branch (e.g. `main`), and releases are only created from there.
+3. **Optional – signing:** create the environment `release` under *Settings → Environments → New environment* and add these **environment secrets** there (not as repository secrets, so only the release job gets them):
+   - `CODESIGN_PFX_BASE64`: content of `codesign.pfx` as Base64:
      `[Convert]::ToBase64String([IO.File]::ReadAllBytes("codesign.pfx")) | Set-Clipboard`
-   - `CODESIGN_PFX_PASSWORD`: das Passwort dazu.
+   - `CODESIGN_PFX_PASSWORD`: its password.
 
-   Ohne diese Secrets entsteht nur ein **Entwurf (Draft)**, der nicht an die Apps verteilt wird. Unter *Deployment branches* den Standard-Branch eintragen; optional *Required reviewers*, wenn jedes Release vorher bestätigt werden soll.
-4. **Erstes Release** über *Actions → Release → Run workflow* starten.
-5. Installationen, die älter sind als die erste Version mit Updater, einmalig von Hand aktualisieren.
+   Without these secrets the release is published **unsigned**; unsigned installations accept it (HTTPS + SHA-256). Signed installations reject unsigned releases, so set up the secrets once signed installations exist. Under *Deployment branches* add the default branch; optionally *Required reviewers* if every release should be approved first.
+4. Start the **first release** via *Actions → Release → Run workflow*.
+5. Update installations that predate the first version with an updater once by hand.
 
-> **Wichtig:** Alle Releases müssen mit **derselben** `codesign.pfx` signiert werden, die auch die verteilten EXE-Dateien signiert hat. Mit einem neuen Zertifikat lehnen bestehende Installationen Updates ab und müssen einmalig von Hand aktualisiert werden (inklusive `RUN THIS FIRST.cmd`).
+> **Important:** Once you sign, all releases must be signed with **the same** `codesign.pfx` that signed the distributed EXE files. With a new certificate, existing signed installations reject updates and must be updated once by hand.
 
-### Wo liegt der Signaturschlüssel?
+### Where does the signing key live?
 
-Hier musst du zwischen Komfort und Schutz abwägen:
+This is a trade-off between convenience and protection:
 
-| Variante | Komfort | Schutz bei übernommenem GitHub-Konto |
+| Option | Convenience | Protection if the GitHub account is taken over |
 |---|---|---|
-| **PFX als GitHub-Secret** (Releases vollautomatisch) | hoch | **eingeschränkt**: Wer Schreibrechte auf das Repo hat, kann einen Workflow schreiben, der mit dem Secret signiert. |
-| **PFX nur lokal** (`.\build.ps1 -Package Zip -Sign`, Dateien aus `dist\` von Hand als Release hochladen) | geringer | **voll**: Ohne die PFX-Datei lässt sich kein gültiges Update erzeugen. |
+| **PFX as a GitHub secret** (fully automatic releases) | high | **limited**: anyone with write access to the repo can write a workflow that signs with the secret. |
+| **PFX only locally** (`.\build.ps1 -Package Zip -Sign`, upload the files from `dist\` as a release by hand) | lower | **full**: without the PFX file no valid update can be produced. |
 
-Bei der Secret-Variante sollten zusätzlich gelten:
-- **Zwei-Faktor-Anmeldung** für alle Konten mit Schreibrechten.
-- **Branch-Schutz** für den Standard-Branch.
-- Optional **Required reviewers** in der Umgebung `release`.
+With the secret option, also use:
+- **Two-factor authentication** for all accounts with write access.
+- **Branch protection** for the default branch.
+- Optionally **required reviewers** in the `release` environment.
 
-### Versionsschema
+### Version scheme
 
-`JJJJ.M.T.N`, z. B. `2026.12.18.7`. N ist die fortlaufende Nummer des Workflow-Laufs, lokale Builds haben N = 0.
+`YYYY.M.D.N`, e.g. `2026.12.18.2`. N is the next free number of that day (taken from the existing release tags); local builds have N = 0 unless `-Version` is given.
 
 ### Workflows
 
-| Workflow | Auslöser | Zweck |
+| Workflow | Trigger | Purpose |
 |---|---|---|
-| `ci.yml` | jeder Push / Pull Request | Build, Unit-Tests, Syntaxprüfung der PowerShell-Skripte |
-| `release.yml` | dienstags, wenn ein neues Temurin 8 erschienen ist, oder manuell | Tests, Build und Release mit signiertem Update-Manifest (unsigniert nur als Entwurf) |
-| `dependabot.yml` | monatlich | Pull Requests für neue Versionen von GitHub Actions und NuGet-Paketen |
+| `ci.yml` | every push / pull request | build, unit tests (Linux and Windows), syntax check of the PowerShell scripts, Windows package |
+| `release.yml` | Tuesdays if a new Temurin 8 has been released, or manually | tests, build and release (signed if the secrets are set, otherwise unsigned) |
+| `dependabot.yml` | monthly | pull requests for new versions of GitHub Actions and NuGet packages |
 
-Die GitHub Actions sind auf Commit-SHAs gepinnt (Schutz vor manipulierten Tags).
+GitHub Actions are pinned to commit SHAs (protection against tampered tags).
 
 ---
 
 ## Build
 
-**Voraussetzungen:** Windows 10/11, [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), Internetzugang beim ersten Build.
+**Requirements:** Windows 10/11, [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), internet access for the first build.
 
 ```powershell
-.\build.ps1                         # interaktiv (oder build.bat doppelklicken)
-.\build.ps1 -Package Setup,Zip      # ohne Rückfragen (wie der Release-Workflow)
-.\build.ps1 -UpdateRuntime          # neuestes Temurin JDK 8 laden
-.\build.ps1 -Sign                   # EXE + release.json signieren (siehe unten)
-.\build.ps1 -Version 2026.12.18.1   # Versionsnummer vorgeben
+.\build.ps1                         # interactive (or double-click build.bat)
+.\build.ps1 -Package Setup,Zip      # no prompts (like the release workflow)
+.\build.ps1 -UpdateRuntime          # fetch the latest Temurin JDK 8
+.\build.ps1 -Sign                   # sign EXE, setup and release.json (see below)
+.\build.ps1 -Version 2026.12.18.1   # set the version number
 ```
 
-Ablauf:
+Steps:
 
-1. Werkzeuge prüfen (.NET 10 SDK).
-2. **Temurin JDK 8** und **IcedTea-Web** nach `dependencies\` laden, falls sie fehlen. Beide werden per SHA256 geprüft. Ist eine neuere Temurin-Version verfügbar, gibt das Skript einen Hinweis aus.
-3. Unit-Tests ausführen und die EXE kompilieren (self-contained, eine Datei).
-4. Den portablen Ordner `dist\BLPrintCompanion\` erzeugen und JDK sowie IcedTea verschlanken (Lizenzdateien bleiben erhalten).
-5. Optional signieren.
-6. Pakete erstellen (mehrere möglich):
-   - **Setup:** `dist\BLPrintCompanion-Setup.exe` mit [Inno Setup](https://jrsoftware.org/isinfo.php). Ist Inno Setup ≥ 6.3 nicht installiert, lädt das Skript die festgelegte Version, prüft SHA256 und die Signatur des Herstellers und installiert sie ohne Adminrechte nach `dependencies\innosetup\`. Mit `-Sign` wird auch das Setup signiert. Skript: `installer\BLPrintCompanion.iss`.
-   - **ZIP:** zusätzlich entsteht `dist\release.json` (mit `-Sign` auch signiert) für die In-App-Updates.
-   - **ISO:** nur noch für Sonderfälle; aus einer ISO heraus sind keine In-App-Updates möglich.
+1. Check tools (.NET 10 SDK).
+2. Download **Temurin JDK 8** and **IcedTea-Web** to `dependencies\` if missing. Both are verified via SHA-256. If a newer Temurin version is available, the script says so.
+3. Run the unit tests and compile the EXE (self-contained, single file).
+4. Create the portable folder `dist\BLPrintCompanion\` and slim down the JDK and IcedTea (license files are kept).
+5. Optionally sign.
+6. Create packages (several at once are possible):
+   - **Setup:** `dist\BLPrintCompanion-Setup.exe` with [Inno Setup](https://jrsoftware.org/isinfo.php). If Inno Setup ≥ 6.3 is not installed, the script downloads the pinned version, verifies the SHA-256 and the vendor signature, and installs it without admin rights to `dependencies\innosetup\`. With `-Sign` the setup is signed too. Script: `installer\BLPrintCompanion.iss`.
+   - **ZIP:** additionally creates `dist\release.json` (signed with `-Sign`) for in-app updates.
+   - **ISO:** only for special cases; in-app updates are not possible from an ISO.
 
-   Für alle Pakete wird `dist\SHA256SUMS.txt` geschrieben.
+   `dist\SHA256SUMS.txt` is written for all packages.
 
-**Internes Setup mit eurer Freigabeliste:** `config\settings.local.json` anlegen (Vorlage `config\settings.local.example.json`) und `.\build.ps1 -Package Setup -LocalSettings` ausführen. Benutzer dieses Setups müssen beim ersten Start nichts einrichten. Das Setup nie öffentlich hochladen.
+**Internal setup with your allowlist:** create `config\settings.local.json` (template `config\settings.local.example.json`) and run `.\build.ps1 -Package Setup -LocalSettings`. Users of this setup don't need to configure anything on first start. Never upload this setup publicly.
 
-Entwicklung ohne Build-Skript:
+**App icon:** `src\JnlpLauncher\app.ico` is generated from the XAML sources in `assets\icon\` with `powershell -NoProfile -STA -File assets\icon\build-icon.ps1`.
+
+Development without the build script:
 
 ```powershell
 dotnet build BLPrintCompanion.slnx
 dotnet test  BLPrintCompanion.slnx
 ```
 
-Die Kernlogik (`src/BLPrintCompanion.Core`) ist plattformunabhängig und wird auch unter Linux getestet. Die WPF-Oberfläche lässt sich dank `EnableWindowsTargeting` überall kompilieren, läuft aber nur unter Windows.
+The core logic (`src/BLPrintCompanion.Core`) is platform-independent and is also tested on Linux. Thanks to `EnableWindowsTargeting`, the WPF UI compiles everywhere but only runs on Windows.
 
-### Projektstruktur
+### Project structure
 
 ```
 ├── src/
-│   ├── BLPrintCompanion.Core/      JNLP-Prüfung, Freigabeliste, IcedTea-Konfiguration, Updates
-│   └── JnlpLauncher/               WPF-Oberfläche (BLPrintCompanion.exe), Styles.xaml + Theme.cs (Design)
+│   ├── BLPrintCompanion.Core/      JNLP checks, allowlist, IcedTea configuration, JVM hardening, updates
+│   └── JnlpLauncher/               WPF UI (BLPrintCompanion.exe), Styles.xaml + Theme.cs (design)
 ├── tests/
 │   └── BLPrintCompanion.Core.Tests/
-├── .github/                        CI, Release-Workflow, Dependabot
-├── config/settings.json            öffentliche Grundeinstellungen (wird nach engine_room\ kopiert)
-├── config/settings.local.example.json  Vorlage für ein internes Paket mit Freigabeliste (echte Datei nie committen)
-├── config/server-list.example.txt  Vorlage für die Server-Datei, die Benutzer beim ersten Start laden
-├── installer/BLPrintCompanion.iss  Inno-Setup-Skript (Installation pro Benutzer, ohne Adminrechte)
-├── build.ps1 / build.bat           Build-Pipeline
-├── create_cert.ps1                 selbstsigniertes Code-Signing-Zertifikat erzeugen
-├── RUN THIS FIRST.cmd              Zertifikat auf Ziel-PCs installieren
+├── assets/icon/                    app icon sources (XAML) and generator script
+├── .github/                        CI, release workflow, Dependabot
+├── config/settings.json            public default settings (copied to engine_room\)
+├── config/settings.local.example.json  template for an internal package with allowlist (never commit the real file)
+├── config/server-list.example.txt  template for the server file users load on first start
+├── installer/BLPrintCompanion.iss  Inno Setup script (per-user installation, no admin rights)
+├── build.ps1 / build.bat           build pipeline
+├── create_cert.ps1                 create a self-signed code signing certificate
 ├── LICENSE                         MIT
 └── THIRD-PARTY-NOTICES.md
 ```
 
 ---
 
-## Signieren
+## Signing
 
-Ohne Signatur zeigt Windows beim ersten Start eine SmartScreen-Warnung, und **Smart App Control** (Windows 11) blockiert die EXE unter Umständen ganz.
+Without a signature, Windows shows a SmartScreen warning on first start, and **Smart App Control** (Windows 11) may block the EXE entirely.
 
-### Option A: Selbstsigniertes Zertifikat (kostenlos, sofort)
+### Option A: Self-signed certificate (free, immediate)
 
-1. Einmalig `.\create_cert.ps1` ausführen (optional `-Subject "CN=Mein Name"`). Das erzeugt `codesign.pfx`.
-   Das Zertifikat ist bewusst eingeschränkt: Es dient nur zum Code-Signing (`CA=false`) und kann keine weiteren Zertifikate ausstellen.
-2. `.\build.ps1 -Sign` legt `engine_room\BLPrintCompanion.cer` und `RUN THIS FIRST.cmd` mit in den Ausgabeordner.
-3. Auf jedem Ziel-PC einmalig `RUN THIS FIRST.cmd` ausführen (keine Adminrechte nötig). Das Skript prüft den beim Build eingetragenen **Fingerabdruck** und lehnt Zertifizierungsstellen ab. Nur genau dieses Zertifikat wird für den **aktuellen Benutzer** als vertrauenswürdig installiert. Eine ausgetauschte `.cer`-Datei wird nicht installiert.
+1. Run `.\create_cert.ps1` once (optionally `-Subject "CN=My Name"`). This creates `codesign.pfx`.
+   The certificate is deliberately restricted: it can only sign code (`CA=false`) and cannot issue other certificates.
+2. `.\build.ps1 -Sign` signs the EXE, the setup and `release.json`. Signed installations then only accept updates signed with the same key.
 
-> `codesign.pfx` und das Passwort sicher aufbewahren und **niemals** einchecken. Wer die PFX-Datei besitzt, kann Programme signieren, denen alle PCs mit installiertem Zertifikat vertrauen.
+The certificate does **not** need to be installed on the PCs. A self-signed certificate does not remove the SmartScreen "unknown publisher" warning and is not accepted by Smart App Control; only a publicly trusted signature helps there (option B). IT can still deploy the public certificate via group policy if AppLocker or WDAC rules should allow the app by publisher.
 
-### Option B: SignPath Foundation (kostenlos für Open Source)
+> Keep `codesign.pfx` and its password safe and **never** commit them. Whoever owns the PFX file can sign updates that signed installations accept.
 
-Die [SignPath Foundation](https://signpath.org) signiert Open-Source-Projekte kostenlos mit einem öffentlich vertrauenswürdigen Zertifikat. Dann entfallen `RUN THIS FIRST.cmd` und die Zertifikatsinstallation ganz.
+### Option B: SignPath Foundation (free for open source)
 
-Voraussetzungen sind unter anderem ein öffentliches Repository, eine OSI-anerkannte Lizenz und Builds über CI (z. B. GitHub Actions). Die aktuellen Bedingungen stehen auf der Website.
+The [SignPath Foundation](https://signpath.org) signs open-source projects for free with a publicly trusted certificate. This removes the SmartScreen warning and satisfies Smart App Control.
+
+Requirements include a public repository, an OSI-approved license and builds via CI (e.g. GitHub Actions). See the website for the current conditions.
 
 ---
 
-## Fehlerbehebung
+## Troubleshooting
 
-| Problem | Lösung |
+| Problem | Solution |
 |---|---|
-| „Datei blockiert“ | Der Server aus der Meldung ist nicht freigegeben. Ist es ein legitimer ERP-Server: Zahnrad → „Ändern…“ und eintragen. |
-| Einrichtung erscheint bei jedem Start | Es wurde noch nichts gespeichert. Server-Datei laden und „Speichern“ klicken. |
-| „Konfiguration fehlerhaft“ | `engine_room\settings.json` und die `settings.local.json`-Dateien prüfen (gültiges JSON, Hosts ohne `https://` und ohne Pfad). |
-| „Java-Runtime nicht gefunden“ | Der Ordner `engine_room\runtime\` ist unvollständig (die Meldung nennt die fehlende Datei). Den kompletten Ordner neu verteilen. |
-| „Herausgeber konnte nicht geprüft werden“ | Das Haupt-JAR war nicht erreichbar oder nicht signiert. Netzwerk/Proxy prüfen; Details über „Details kopieren“. |
-| Firmen-Proxy | IcedTea-Web nutzt standardmäßig die Proxy-Einstellungen des Browsers und fällt sonst auf eine direkte Verbindung zurück. Bei Verbindungsproblemen hinter einem Proxy bitte melden. |
-| Logs | `%LOCALAPPDATA%\BLPrintCompanion\logs\` (Zahnrad → „Protokolle öffnen“). Tokens werden geschwärzt. Logs werden 30 Tage aufbewahrt. |
-| IcedTea-Konfiguration | `%LOCALAPPDATA%\BLPrintCompanion\icedtea\` (wird bei jedem Start neu geschrieben) |
-| Windows SmartScreen warnt beim Setup („Unbekannter Herausgeber“) | Das Setup ist nur selbstsigniert. „Weitere Informationen“ → „Trotzdem ausführen“. Mit SignPath (siehe [Signieren](#signieren)) entfällt die Warnung. |
-| `.jnlp` öffnet sich nicht mit dem Companion | Rechtsklick → „Öffnen mit“ → „BL Print Companion“ → „Immer“. Windows lässt eine frühere Wahl des Benutzers nicht von Programmen überschreiben. |
-| Kein Update-Knopf, obwohl es ein Release gibt | Log prüfen. `REJECTED: … signature` bedeutet: Das Release ist nicht oder mit einem anderen Zertifikat signiert. |
+| "File blocked" | The server named in the message is not approved. If it is a legitimate ERP server: gear icon → "Change…" and add it. |
+| Setup appears on every start | Nothing has been saved yet. Load the server file and click "Save". |
+| "The configuration is invalid" | Check `engine_room\settings.json` and the `settings.local.json` files (valid JSON, hosts without `https://` and without a path). |
+| "Java was not found" | The folder `engine_room\runtime\` is incomplete (the message names the missing file). Redistribute the complete folder or reinstall. |
+| "The publisher of the print application could not be checked" | The main JAR was not reachable or not signed. Check network/proxy/VPN; details via "Copy details". |
+| "The print application ended with an error" on start | Check the log. The dialog shows the actual cause, not IcedTea's harmless proxy notice. If program files could not be downloaded, it is usually a connection or certificate problem. |
+| Company proxy | IcedTea-Web uses the browser's proxy settings by default and otherwise falls back to a direct connection. Please report connection problems behind a proxy. |
+| Logs | `%LOCALAPPDATA%\BLPrintCompanion\logs\` (gear icon → "Open logs"). Tokens are redacted. Logs are kept for 30 days. A line `Deserialization blocked by the security filter` means the filter stopped a dangerous object. |
+| IcedTea configuration | `%LOCALAPPDATA%\BLPrintCompanion\icedtea\` (rewritten on every start) |
+| Windows SmartScreen warns about the setup ("Unknown publisher") | The setup is not publicly signed. "More info" → "Run anyway". With SignPath (see [Signing](#signing)) the warning disappears. |
+| `.jnlp` does not open with the Companion | Right-click → "Open with" → "BL Print Companion" → "Always". Windows does not let programs override a choice the user made earlier. |
+| JNLP file disappeared from Downloads | It was moved to the recycle bin after a successful start because it contains session data. Restore it from there, or turn it off: gear icon → "Move the JNLP file to the recycle bin after starting". |
+| No update button although there is a release | Check the log. On a **signed** installation, `REJECTED: … signature` means the release is unsigned or signed with a different certificate. |
 
 ---
 
-## Lizenz
+## License
 
-BL Print Companion steht unter der [MIT-Lizenz](LICENSE). Lizenzhinweise für die mitgelieferten Komponenten (Temurin, IcedTea-Web, .NET) stehen in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+BL Print Companion is licensed under the [MIT License](LICENSE). License notices for the bundled components (Temurin, IcedTea-Web, .NET) are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
