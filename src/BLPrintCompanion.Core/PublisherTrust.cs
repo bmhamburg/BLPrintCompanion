@@ -18,8 +18,15 @@ namespace BLPrintCompanion.Core
 
     public sealed class PublisherTrustException : Exception
     {
-        public PublisherTrustException(string message, Exception? inner = null) : base(message, inner) { }
+        public PublisherTrustException(string message, Exception? inner = null, string? blockedBy = null) : base(message, inner)
+            => BlockedBy = blockedBy;
+
+        /// <summary>Name eines Firmen-Sicherheitsproxys, der den Download mit einer Sperrseite beantwortet hat.</summary>
+        public string? BlockedBy { get; }
     }
+
+    /// <summary>Wandelt eine Pack200-Datei (.pack.gz) in ein Jar um, z.B. mit unpack200 der Java-Laufzeit.</summary>
+    public delegate Task<byte[]> Pack200Unpacker(byte[] packGz, CancellationToken cancellationToken);
 
     /// <summary>
     /// Stellt Vertrauen in den Herausgeber der ERP-Anwendung her.
@@ -32,6 +39,11 @@ namespace BLPrintCompanion.Core
     /// nur per https (bzw. erlaubtem http), nur von einem freigegebenen Server, ohne Weiterleitungen
     /// und mit regulaerer TLS-Pruefung. Dessen Signaturzertifikat wird im isolierten Speicher
     /// hinterlegt. Ob die Jars wirklich korrekt signiert sind, prueft IcedTea-Web danach selbst.
+    ///
+    /// Pack200: Steht in der JNLP <c>jnlp.packEnabled=true</c>, laedt IcedTea-Web nie das Jar selbst, sondern
+    /// <c>&lt;jar&gt;.pack.gz</c> (und nur ersatzweise das Jar). Die Pruefung laedt dann dieselbe Datei wie
+    /// Java: Firmen-Web-Filter (z.B. Zscaler) sperren oft .jar-Downloads, lassen aber die gepackte Fassung
+    /// durch - sonst scheiterte die Pruefung dort, wo der eigentliche Start funktionieren wuerde.
     /// </summary>
     public static class PublisherTrust
     {
@@ -55,19 +67,70 @@ namespace BLPrintCompanion.Core
         }
 
         /// <summary>Laedt das Haupt-Jar und liest dessen Signaturzertifikat. null = Jar ist nicht signiert.</summary>
-        public static async Task<Publisher?> FetchAsync(HttpClient http, Uri jarUrl, CompanionSettings settings,
+        public static Task<Publisher?> FetchAsync(HttpClient http, Uri jarUrl, CompanionSettings settings,
             CancellationToken cancellationToken = default)
+            => FetchAsync(http, jarUrl, settings, unpack: null, log: null, cancellationToken);
+
+        /// <param name="unpack">
+        /// Gesetzt, wenn die JNLP Pack200 erlaubt: dann zuerst <c>&lt;jar&gt;.pack.gz</c> laden (wie IcedTea-Web)
+        /// und damit entpacken; das Jar selbst nur, wenn die gepackte Fassung fehlt oder abgelehnt wird.
+        /// </param>
+        public static async Task<Publisher?> FetchAsync(HttpClient http, Uri jarUrl, CompanionSettings settings,
+            Pack200Unpacker? unpack, Action<string>? log = null, CancellationToken cancellationToken = default)
         {
             var schemeOk = jarUrl.Scheme == Uri.UriSchemeHttps || (settings.AllowHttp && jarUrl.Scheme == Uri.UriSchemeHttp);
             if (!schemeOk || !settings.IsTrustedHost(jarUrl.IdnHost) || !jarUrl.IsDefaultPort || !string.IsNullOrEmpty(jarUrl.UserInfo))
                 throw new PublisherTrustException($"Refusing to download from {jarUrl.GetLeftPart(UriPartial.Authority)}.");
 
-            using var response = await http.GetAsync(jarUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            PublisherTrustException? packError = null;
+            if (unpack != null)
+            {
+                var packUrl = PackUrl(jarUrl);
+                try
+                {
+                    var packed = await DownloadAsync(http, packUrl, cancellationToken).ConfigureAwait(false);
+                    var jar = await unpack(packed, cancellationToken).ConfigureAwait(false);
+                    log?.Invoke($"Main jar loaded as Pack200 like Java Web Start: {JnlpInspector.Redact(packUrl.AbsoluteUri)}");
+                    return ReadSigner(new MemoryStream(jar, writable: false));
+                }
+                catch (PublisherTrustException ex)
+                {
+                    packError = ex;
+                    log?.Invoke($"Pack200 variant not usable ({ex.Message}) - trying the jar");
+                }
+            }
+
+            try
+            {
+                var bytes = await DownloadAsync(http, jarUrl, cancellationToken).ConfigureAwait(false);
+                return ReadSigner(new MemoryStream(bytes, writable: false));
+            }
+            catch (PublisherTrustException ex) when (packError?.BlockedBy != null && ex.BlockedBy == null)
+            {
+                // Die aussagekraeftigere Meldung (Sperre durch den Firmen-Proxy) behalten
+                throw packError;
+            }
+        }
+
+        /// <summary>Adresse der Pack200-Fassung: "main.jar" -> "main.jar.pack.gz" (wie IcedTea-Web).</summary>
+        public static Uri PackUrl(Uri jarUrl) => new UriBuilder(jarUrl) { Path = jarUrl.AbsolutePath + ".pack.gz" }.Uri;
+
+        private static async Task<byte[]> DownloadAsync(HttpClient http, Uri url, CancellationToken cancellationToken)
+        {
+            using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
             if ((int)response.StatusCode is >= 300 and < 400)
                 throw new PublisherTrustException($"The server redirected the download (HTTP {(int)response.StatusCode}).");
             if (response.StatusCode != HttpStatusCode.OK)
-                throw new PublisherTrustException($"HTTP {(int)response.StatusCode} for {JnlpInspector.Redact(jarUrl.AbsoluteUri)}.");
+            {
+                // Sperrseite eines Firmen-Web-Filters erkennen (Server-Header z.B. "Zscaler/6.2")
+                var server = string.Join(" ", response.Headers.Server.Select(s => s.ToString()));
+                var via = response.Headers.Via.Count > 0 ? string.Join(" ", response.Headers.Via) : null;
+                var blockedBy = SecurityProxies.Identify(server) ?? SecurityProxies.Identify(via);
+                var from = string.IsNullOrWhiteSpace(server) ? string.Empty : $" (server: {server})";
+                throw new PublisherTrustException($"HTTP {(int)response.StatusCode}{from} for {JnlpInspector.Redact(url.AbsoluteUri)}.",
+                    blockedBy: blockedBy);
+            }
             if (response.Content.Headers.ContentLength > MaxJarSize)
                 throw new PublisherTrustException("The application file is too large.");
 
@@ -82,8 +145,64 @@ namespace BLPrintCompanion.Core
                     buffer.Write(chunk, 0, read);
                 }
             }
-            buffer.Position = 0;
-            return ReadSigner(buffer);
+            return buffer.ToArray();
+        }
+
+        /// <summary>
+        /// Entpackt eine .pack.gz-Datei mit unpack200 der mitgelieferten Java-Laufzeit (ohne Konsole,
+        /// mit Zeitlimit und Groessengrenze). Arbeitsdateien liegen im privaten Datenordner und werden geloescht.
+        /// </summary>
+        public static async Task<byte[]> Unpack200Async(string unpack200Exe, string workDir, byte[] packGz,
+            CancellationToken cancellationToken = default)
+        {
+            Directory.CreateDirectory(workDir);
+            var id = Guid.NewGuid().ToString("N");
+            var input = Path.Combine(workDir, id + ".pack.gz");
+            var output = Path.Combine(workDir, id + ".jar");
+            try
+            {
+                await File.WriteAllBytesAsync(input, packGz, cancellationToken).ConfigureAwait(false);
+                var psi = new System.Diagnostics.ProcessStartInfo(unpack200Exe)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                };
+                psi.ArgumentList.Add(input);
+                psi.ArgumentList.Add(output);
+
+                using var proc = System.Diagnostics.Process.Start(psi)
+                    ?? throw new PublisherTrustException("unpack200 could not be started.");
+                var stderr = proc.StandardError.ReadToEndAsync(cancellationToken);
+                _ = proc.StandardOutput.ReadToEndAsync(cancellationToken);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(60));
+                try
+                {
+                    await proc.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    try { proc.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    throw new PublisherTrustException("unpack200 did not finish in time.");
+                }
+                if (proc.ExitCode != 0 || !File.Exists(output))
+                    throw new PublisherTrustException($"unpack200 failed (exit code {proc.ExitCode}): {(await stderr.ConfigureAwait(false)).Trim()}");
+                if (new FileInfo(output).Length > MaxJarSize)
+                    throw new PublisherTrustException("The application file is too large.");
+                return await File.ReadAllBytesAsync(output, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+            {
+                throw new PublisherTrustException("The packed application file could not be unpacked: " + ex.Message, ex);
+            }
+            finally
+            {
+                foreach (var f in new[] { input, output })
+                    try { File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
         }
 
         /// <summary>Liest das Signaturzertifikat aus einem Jar (META-INF/*.RSA, *.DSA, *.EC).</summary>

@@ -80,6 +80,9 @@ namespace BLPrintCompanion.Core
                 return new(CheckKind.Certificate, host, CheckState.Failed, "DiagCertNameMismatch", root);
             if (errors != SslPolicyErrors.None)
                 return new(CheckKind.Certificate, host, CheckState.Failed, "DiagCertUntrusted", root);
+            // Firmen-Web-Filter (z.B. Zscaler) stellen bewusst kurzlebige Zertifikate aus: kein Ablauf-Hinweis
+            if (SecurityProxies.Identify(rootName) is { } proxy)
+                return new(CheckKind.Certificate, host, CheckState.Ok, "DiagCertInspected", root, proxy);
             if (notAfter is { } soon && soon - now < TimeSpan.FromDays(ExpiryWarningDays))
                 return new(CheckKind.Certificate, host, CheckState.Warning, "DiagCertExpiring", root, until);
             return new(CheckKind.Certificate, host, CheckState.Ok, "DiagCertOk", root, until);
@@ -190,15 +193,19 @@ namespace BLPrintCompanion.Core
         /// Aendert nichts an den Vertrauensspeichern.
         /// </summary>
         public static async Task<DiagnosticResult> CheckPublisherAsync(HttpClient http, Uri mainJar, CompanionSettings settings,
-            CancellationToken ct = default)
+            CancellationToken ct = default, Pack200Unpacker? unpack = null)
         {
             var subject = mainJar.IdnHost;
             try
             {
-                var publisher = await PublisherTrust.FetchAsync(http, mainJar, settings, ct).ConfigureAwait(false);
+                var publisher = await PublisherTrust.FetchAsync(http, mainJar, settings, unpack, log: null, ct).ConfigureAwait(false);
                 return publisher == null
                     ? new(CheckKind.Publisher, subject, CheckState.Warning, "DiagPublisherUnsigned")
                     : new(CheckKind.Publisher, subject, CheckState.Ok, "DiagPublisherOk", publisher.Name);
+            }
+            catch (PublisherTrustException ex) when (ex.BlockedBy is { } proxy)
+            {
+                return new(CheckKind.Publisher, subject, CheckState.Failed, "DiagPublisherBlocked", proxy);
             }
             catch (Exception ex) when (ex is PublisherTrustException or HttpRequestException or TaskCanceledException)
             {

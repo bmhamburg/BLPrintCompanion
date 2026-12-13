@@ -30,6 +30,8 @@ namespace BLPrintCompanion.Core
         public string JreDir => Path.Combine(RuntimeDir, "jre8");
         public string JavaExe => Path.Combine(JreDir, "bin", Exe("javaw"));
         public string KeytoolExe => Path.Combine(JreDir, "bin", Exe("keytool"));
+        /// <summary>Zum Entpacken von Pack200-Dateien (.pack.gz) fuer die Herausgeber-Pruefung.</summary>
+        public string Unpack200Exe => Path.Combine(JreDir, "bin", Exe("unpack200"));
         public string IcedTeaDir => Path.Combine(RuntimeDir, "icedtea");
         public string JavawsJar => Path.Combine(IcedTeaDir, "share", "icedtea-web", "javaws.jar");
 

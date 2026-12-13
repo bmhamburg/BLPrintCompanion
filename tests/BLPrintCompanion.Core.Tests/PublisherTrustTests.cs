@@ -115,6 +115,100 @@ namespace BLPrintCompanion.Core.Tests
                 PublisherTrust.FetchAsync(new HttpClient(h), new Uri("https://erp.example.com/main.jar"), Settings));
         }
 
+        /// <summary>Antwortet je Adresse unterschiedlich und merkt sich die Reihenfolge der Abrufe.</summary>
+        private sealed class RouteHandler : HttpMessageHandler
+        {
+            public readonly System.Collections.Generic.Dictionary<string, (HttpStatusCode Status, byte[] Body, string? Server)> Routes = new();
+            public readonly System.Collections.Generic.List<string> Requests = new();
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+            {
+                var path = r.RequestUri!.AbsolutePath;
+                Requests.Add(path);
+                var (status, body, server) = Routes.TryGetValue(path, out var route) ? route : (HttpStatusCode.NotFound, Array.Empty<byte>(), null);
+                var resp = new HttpResponseMessage(status) { Content = new ByteArrayContent(body), RequestMessage = r };
+                if (server != null) resp.Headers.Server.ParseAdd(server);
+                return Task.FromResult(resp);
+            }
+        }
+
+        private static readonly byte[] PackMarker = { 0x1f, 0x8b, 0x42 };
+
+        [Fact]
+        public void Pack_url_appends_pack_gz_like_icedtea()
+            => Assert.Equal(new Uri("https://erp.example.com/lib/main.jar.pack.gz"),
+                PublisherTrust.PackUrl(new Uri("https://erp.example.com/lib/main.jar")));
+
+        [Fact]
+        public async Task Pack200_is_tried_first_when_the_jnlp_allows_it()
+        {
+            var jar = SignedJar(out _);
+            var h = new RouteHandler();
+            h.Routes["/lib/main.jar.pack.gz"] = (HttpStatusCode.OK, PackMarker, null);
+            h.Routes["/lib/main.jar"] = (HttpStatusCode.Forbidden, Array.Empty<byte>(), "Zscaler/6.2");
+            byte[]? unpacked = null;
+            var p = await PublisherTrust.FetchAsync(new HttpClient(h), new Uri("https://erp.example.com/lib/main.jar"), Settings,
+                (packed, _) => { unpacked = packed; return Task.FromResult(jar); });
+            Assert.Equal("Example Publisher", p!.Name);
+            Assert.Equal(PackMarker, unpacked);
+            Assert.Equal(new[] { "/lib/main.jar.pack.gz" }, h.Requests);
+        }
+
+        [Fact]
+        public async Task Jar_is_used_when_no_pack200_variant_exists()
+        {
+            var h = new RouteHandler();
+            h.Routes["/lib/main.jar"] = (HttpStatusCode.OK, SignedJar(out _), null);
+            var logged = new System.Collections.Generic.List<string>();
+            var p = await PublisherTrust.FetchAsync(new HttpClient(h), new Uri("https://erp.example.com/lib/main.jar"), Settings,
+                (_, _) => throw new InvalidOperationException("must not unpack"), logged.Add);
+            Assert.Equal("Example Publisher", p!.Name);
+            Assert.Equal(new[] { "/lib/main.jar.pack.gz", "/lib/main.jar" }, h.Requests);
+            Assert.Contains(logged, l => l.Contains("Pack200 variant not usable"));
+        }
+
+        [Fact]
+        public async Task Without_pack200_only_the_jar_is_requested()
+        {
+            var h = new RouteHandler();
+            h.Routes["/lib/main.jar"] = (HttpStatusCode.OK, SignedJar(out _), null);
+            await PublisherTrust.FetchAsync(new HttpClient(h), new Uri("https://erp.example.com/lib/main.jar"), Settings);
+            Assert.Equal(new[] { "/lib/main.jar" }, h.Requests);
+        }
+
+        [Fact]
+        public async Task Block_page_of_a_company_web_filter_is_recognised()
+        {
+            var h = new RouteHandler();
+            h.Routes["/lib/main.jar"] = (HttpStatusCode.Forbidden, Array.Empty<byte>(), "Zscaler/6.2");
+            var ex = await Assert.ThrowsAsync<PublisherTrustException>(() =>
+                PublisherTrust.FetchAsync(new HttpClient(h), new Uri("https://erp.example.com/lib/main.jar"), Settings));
+            Assert.Equal("Zscaler", ex.BlockedBy);
+            Assert.Contains("HTTP 403", ex.Message);
+            Assert.Contains("Zscaler/6.2", ex.Message);
+        }
+
+        [Fact]
+        public async Task Proxy_block_is_reported_even_if_the_jar_then_fails_differently()
+        {
+            var h = new RouteHandler();
+            h.Routes["/lib/main.jar.pack.gz"] = (HttpStatusCode.Forbidden, Array.Empty<byte>(), "Zscaler/6.2");
+            h.Routes["/lib/main.jar"] = (HttpStatusCode.NotFound, Array.Empty<byte>(), "Apache");
+            var ex = await Assert.ThrowsAsync<PublisherTrustException>(() =>
+                PublisherTrust.FetchAsync(new HttpClient(h), new Uri("https://erp.example.com/lib/main.jar"), Settings,
+                    (_, _) => Task.FromResult(Array.Empty<byte>())));
+            Assert.Equal("Zscaler", ex.BlockedBy);
+        }
+
+        [Fact]
+        public async Task Pack200_is_not_requested_outside_the_allowlist()
+        {
+            var h = new RouteHandler();
+            await Assert.ThrowsAsync<PublisherTrustException>(() =>
+                PublisherTrust.FetchAsync(new HttpClient(h), new Uri("https://evil.invalid/main.jar"), Settings,
+                    (_, _) => Task.FromResult(Array.Empty<byte>())));
+            Assert.Empty(h.Requests);
+        }
+
         [Fact]
         public void Handler_does_not_follow_redirects()
         {

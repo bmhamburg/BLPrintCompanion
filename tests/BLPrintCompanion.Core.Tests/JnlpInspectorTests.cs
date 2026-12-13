@@ -44,6 +44,21 @@ namespace BLPrintCompanion.Core.Tests
             Assert.Contains(r.Info.Urls, u => u.ToString() == "https://cdn.example.org/lib/extra.jar");
             Assert.NotNull(r.Content);
             Assert.Equal(new System.Uri("https://erp.example.com/print/lib/app.jar"), r.Info.MainJar);
+            Assert.False(r.Info.PackEnabled);
+        }
+
+        [Theory]
+        [InlineData("true", true)]
+        [InlineData(" TRUE ", true)]
+        [InlineData("false", false)]
+        [InlineData("yes", false)]
+        public void Pack200_property_is_read(string value, bool expected)
+        {
+            var xml = Valid.Replace("</resources>",
+                $"<property name=\"jnlp.packEnabled\" value=\"{value}\"/></resources>");
+            var r = Check(xml);
+            Assert.True(r.IsTrusted);
+            Assert.Equal(expected, r.Info!.PackEnabled);
         }
 
         [Fact]
