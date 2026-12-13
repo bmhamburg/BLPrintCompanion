@@ -33,17 +33,19 @@ namespace BLPrintCompanion.Core.Tests
         }
 
         [Fact]
-        public void Preference_defaults_to_on_and_survives_a_language_change()
+        public void Preference_defaults_to_off_and_survives_a_language_change()
         {
             var path = Path.Combine(Path.GetTempPath(), "blpc-prefs-" + System.Guid.NewGuid().ToString("N") + ".json");
             try
             {
-                Assert.Null(UserPreferences.Load(path).RecycleJnlpAfterLaunch);   // fehlt = an
-                new UserPreferences { RecycleJnlpAfterLaunch = false }.Save(path);
+                Assert.Null(UserPreferences.Load(path).RecycleJnlpAfterLaunch);   // fehlt = aus
+                Assert.False(UserPreferences.Load(path).RecycleJnlp);
+                Assert.False(new UserPreferences { RecycleJnlpAfterLaunch = false }.RecycleJnlp);
+                new UserPreferences { RecycleJnlpAfterLaunch = true }.Save(path);
                 var p = UserPreferences.Load(path);
                 p.Language = "en";
                 p.Save(path);
-                Assert.False(UserPreferences.Load(path).RecycleJnlpAfterLaunch);
+                Assert.True(UserPreferences.Load(path).RecycleJnlp);
                 Assert.Equal("en", UserPreferences.Load(path).Language);
             }
             finally { File.Delete(path); }

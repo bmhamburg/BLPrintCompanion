@@ -19,16 +19,32 @@ namespace BLPrintCompanion.Core
 
         /// <summary>
         /// JNLP-Dateien aus dem Download-Ordner nach erfolgreichem Start in den Papierkorb verschieben
-        /// (sie enthalten Sitzungsdaten). Standard: ja. Abschalten mit <c>"recycleJnlpAfterLaunch": false</c>.
+        /// (sie enthalten Sitzungsdaten). Standard: nein. Einschalten in den Einstellungen
+        /// (<c>"recycleJnlpAfterLaunch": true</c>).
         /// </summary>
         [JsonPropertyName("recycleJnlpAfterLaunch")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? RecycleJnlpAfterLaunch { get; set; }
 
+        /// <summary>Wirksamer Wert: nur an, wenn ausdruecklich eingeschaltet.</summary>
+        [JsonIgnore]
+        public bool RecycleJnlp => RecycleJnlpAfterLaunch == true;
+
         /// <summary>
         /// Eine per Doppelklick (Programmargument) geoeffnete, gepruefte BL-Datei sofort drucken.
         /// Standard: ja. Abschalten in den Einstellungen (<c>"launchOnOpen": false</c>).
         /// </summary>
+        [JsonPropertyName("autoUpdate")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? AutoUpdate { get; set; }
+
+        /// <summary>
+        /// Updates still im Hintergrund laden und beim Schliessen installieren. Standard: ja.
+        /// Abschalten in den Einstellungen (<c>"autoUpdate": false</c>).
+        /// </summary>
+        [JsonIgnore]
+        public bool AutoUpdateEnabled => AutoUpdate != false;
+
         [JsonPropertyName("launchOnOpen")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? LaunchOnOpen { get; set; }

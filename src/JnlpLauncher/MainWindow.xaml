@@ -371,6 +371,21 @@
                                                   VerticalAlignment="Top" Margin="0,2,0,0" Click="ChkLaunchOnOpen_Click"/>
                                     </Grid>
                                     <Border Height="1" Background="{DynamicResource DividerStroke}" Margin="0,14"/>
+                                    <!-- Updates still im Hintergrund laden, beim Schliessen installieren -->
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,16,0">
+                                            <TextBlock x:Name="TxtAutoUpdate" Style="{StaticResource BodyText}" TextWrapping="Wrap"/>
+                                            <TextBlock x:Name="TxtAutoUpdateHint" Style="{StaticResource CaptionText}" TextWrapping="Wrap"
+                                                       LineHeight="18" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkAutoUpdate" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
+                                                  VerticalAlignment="Top" Margin="0,2,0,0" Click="ChkAutoUpdate_Click"/>
+                                    </Grid>
+                                    <Border Height="1" Background="{DynamicResource DividerStroke}" Margin="0,14"/>
                                     <!-- JNLP-Datei nach dem Start in den Papierkorb (enthaelt Sitzungsdaten) -->
                                     <Grid>
                                         <Grid.ColumnDefinitions>

@@ -74,12 +74,20 @@ namespace JnlpLauncher
 
         // Meldungsfenster
         private Action? _msgPrimaryAction, _msgSecondaryAction;
+        private TrayNotifier? _notifier;
+
+        /// <summary>Im Hintergrund geladenes und gepruefes Update, wird beim Schliessen installiert.</summary>
+        private sealed record PreparedUpdate(UpdateManifest Manifest, UpdatePackage Package, string Zip);
+        private PreparedUpdate? _prepared;
+        private Task? _preparing;
+        private bool _sessionEnding, _installingOnClose;
 
         private enum StatusKind { Neutral, Busy, Success, Warning, Error }
         private enum MessageKind { Info, Warning, Error }
 
         public MainWindow(string? initialFile = null)
         {
+            if (Application.Current != null) Application.Current.SessionEnding += (_, _) => _sessionEnding = true;
             InitializeComponent();
             _initialFile = initialFile;
             _launchOnOpenPath = string.IsNullOrWhiteSpace(initialFile) ? null : initialFile;
@@ -258,6 +266,8 @@ namespace JnlpLauncher
             TxtOpenLogs.Text = T("OpenLogs");
             TxtLaunchOnOpen.Text = T("LaunchOnOpen");
             TxtLaunchOnOpenHint.Text = T("LaunchOnOpenHint");
+            TxtAutoUpdate.Text = T("AutoUpdate");
+            TxtAutoUpdateHint.Text = T("AutoUpdateHint");
             System.Windows.Automation.AutomationProperties.SetName(ChkLaunchOnOpen, T("LaunchOnOpen"));
             TxtSecDiagnostics.Text = T("SecDiagnostics");
             TxtDiagIntro.Text = T("DiagIntro");
@@ -594,13 +604,13 @@ namespace JnlpLauncher
         }
 
         /// <summary>
-        /// Die Original-JNLP enthaelt Sitzungsdaten (wie ein Anmeldeticket). Nach erfolgreichem Start
-        /// wandert sie aus dem Download-Ordner in den Papierkorb; der Inhalt bleibt fuer einen
-        /// erneuten Start im Speicher. Abschaltbar in preferences.json.
+        /// Die Original-JNLP enthaelt Sitzungsdaten (wie ein Anmeldeticket). Ist es in den Einstellungen
+        /// eingeschaltet (Standard: aus), wandert sie nach erfolgreichem Start aus dem Download-Ordner
+        /// in den Papierkorb; der Inhalt bleibt fuer einen erneuten Start im Speicher.
         /// </summary>
         private void RecycleSourceJnlp(string? path)
         {
-            if (UserPreferences.Load(PreferencesFile).RecycleJnlpAfterLaunch == false) return;
+            if (!UserPreferences.Load(PreferencesFile).RecycleJnlp) return;
             if (!JnlpHygiene.ShouldRecycle(path, RecycleBin.DownloadsFolder())) return;
             var error = RecycleBin.TrySend(path!);
             if (error == null) _log.Info($"JNLP moved to the recycle bin (contains session data): {System.IO.Path.GetFileName(path)}");
@@ -634,11 +644,14 @@ namespace JnlpLauncher
         {
             _log.Warn($"Print application: the ERP server rejected the sign-in (session expired or already used; seen in {source}).");
             SetStatus(() => T("StatusSessionExpired"), StatusKind.Warning);
+            // Lag das Fenster im Hintergrund (meist hinter der Druckanwendung), zusaetzlich eine
+            // Windows-Benachrichtigung - ob Windows das Hervorholen zulaesst, ist nicht sicher
+            var wasHidden = !IsActive || WindowState == WindowState.Minimized;
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
             ShowMessage(MessageKind.Warning, T("SessionExpiredTitle"), T("SessionExpired"),
                 primaryText: T("SessionExpiredClose"), primary: () => CloseRejectedApp(proc),
-                secondaryText: T("Ok"));
+                secondaryText: T("Ok"), wasHidden: wasHidden);
         }
 
         private void CloseRejectedApp(Process proc)
@@ -890,8 +903,9 @@ namespace JnlpLauncher
         {
             RenderServerList();
             var prefs = UserPreferences.Load(PreferencesFile);
-            ChkRecycleJnlp.IsChecked = prefs.RecycleJnlpAfterLaunch != false;
+            ChkRecycleJnlp.IsChecked = prefs.RecycleJnlp;
             ChkLaunchOnOpen.IsChecked = prefs.LaunchOnOpen != false;
+            ChkAutoUpdate.IsChecked = prefs.AutoUpdateEnabled;
             TxtDiagFeedback.Visibility = Visibility.Collapsed;
             BuildLicenseLinks();
             ShowSheet(SettingsSheet);
@@ -902,6 +916,12 @@ namespace JnlpLauncher
         /// <summary>Schalter in den Einstellungen: nur Benutzerklicks speichern (kein Checked-Ereignis beim Anzeigen).</summary>
         private void ChkRecycleJnlp_Click(object sender, RoutedEventArgs e)
             => SaveToggle(ChkRecycleJnlp, (p, on) => p.RecycleJnlpAfterLaunch = on, "move JNLP to the recycle bin after start");
+
+        private void ChkAutoUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            SaveToggle(ChkAutoUpdate, (p, on) => p.AutoUpdate = on, "install updates automatically");
+            if (ChkAutoUpdate.IsChecked == true) StartBackgroundDownload();
+        }
 
         private void ChkLaunchOnOpen_Click(object sender, RoutedEventArgs e)
             => SaveToggle(ChkLaunchOnOpen, (p, on) => p.LaunchOnOpen = on, "print right away when opened by double-click");
@@ -1180,6 +1200,7 @@ namespace JnlpLauncher
                     case UpdateCheckStatus.AvailableUnverified:
                         _update = result;
                         _log.Info($"Update available: {FormatVersion(result.Manifest!.Version)} ({result.Status}, {result.Detail})");
+                        StartBackgroundDownload();
                         break;
                     case UpdateCheckStatus.Rejected:
                         _log.Warn($"Update {result.Manifest?.Version} REJECTED: {result.Detail}");
@@ -1201,7 +1222,130 @@ namespace JnlpLauncher
             if (_update?.Manifest is not { } m) { BtnUpdate.Visibility = Visibility.Collapsed; return; }
             BtnUpdate.Visibility = Visibility.Visible;
             TxtUpdate.Text = TF("UpdateAvailable", FormatVersion(m.Version));
-            BtnUpdate.ToolTip = T("UpdateTooltip");
+            BtnUpdate.ToolTip = _prepared != null ? T("UpdateTooltipReady") : T("UpdateTooltip");
+        }
+
+        // ------------------------------------------------------------------
+        // Stille Updates: im Hintergrund laden und pruefen, beim Schliessen installieren
+        // ------------------------------------------------------------------
+
+        private void StartBackgroundDownload()
+        {
+            if (_preparing != null || _prepared != null) return;
+            if (_update?.Manifest is not { } manifest || _settings?.UpdateRepository is not { } repo) return;
+            if (!UserPreferences.Load(PreferencesFile).AutoUpdateEnabled) return;
+            if (!UpdateInstaller.CanUpdateInPlace(App.AppDir)) return;
+            _preparing = PrepareUpdateAsync(new UpdateClient(DownloadHttp, repo), manifest);
+        }
+
+        private async Task PrepareUpdateAsync(UpdateClient client, UpdateManifest manifest)
+        {
+            try
+            {
+                _log.Info($"Update {FormatVersion(manifest.Version)}: downloading in the background");
+                var (zip, package) = await DownloadPackageAsync(client, manifest, null);
+                _prepared = new PreparedUpdate(manifest, package, zip);
+                _log.Info($"Update {FormatVersion(manifest.Version)} downloaded and verified - installs when the program is closed");
+                RenderUpdatePill();
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UpdateException
+                                           or IOException or UnauthorizedAccessException)
+            {
+                _log.Info($"Background update download skipped: {ex.Message}");
+            }
+            finally
+            {
+                _preparing = null;
+            }
+        }
+
+        /// <summary>Gleiche Java-Laufzeit wie im Release: nur das kleinere Programmpaket laden, sonst das volle.</summary>
+        private async Task<(string Zip, UpdatePackage Package)> DownloadPackageAsync(UpdateClient client, UpdateManifest manifest,
+            IProgress<double>? progress)
+        {
+            var updatesDir = System.IO.Path.Combine(App.DataDir, "updates");
+            var installedJava = RuntimeVersions.ReadInstalledJreVersion(_runtime.JreDir);
+            var installedIcedTea = RuntimeVersions.ReadInstalledIcedTeaVersion(_runtime.IcedTeaDir);
+            var package = manifest.SelectPackage(installedJava, installedIcedTea);
+            _log.Info(package.AppOnly
+                ? $"Update: program package {package.Asset} (Java {installedJava} / IcedTea-Web {installedIcedTea} unchanged)"
+                : $"Update: full package {package.Asset} (installed Java {installedJava ?? "?"} / IcedTea-Web {installedIcedTea ?? "?"}, release {manifest.Temurin ?? "?"} / {manifest.IcedTea ?? "?"})");
+            try
+            {
+                return (await client.DownloadAsync(manifest, package, updatesDir, progress), package);
+            }
+            catch (Exception ex) when (package.AppOnly && ex is HttpRequestException or UpdateException)
+            {
+                _log.Warn($"Program package failed ({ex.Message}) - using the full package");
+                package = manifest.FullPackage;
+                return (await client.DownloadAsync(manifest, package, updatesDir, progress), package);
+            }
+        }
+
+        /// <summary>Laeuft noch eine Druckanwendung aus dem eigenen Java (auch aus einem anderen Fenster)?</summary>
+        private bool RuntimeInUse()
+        {
+            var jre = System.IO.Path.GetFullPath(_runtime.JreDir);
+            foreach (var p in Process.GetProcessesByName("javaw").Concat(Process.GetProcessesByName("java")))
+            {
+                using (p)
+                {
+                    try
+                    {
+                        if (p.MainModule?.FileName is { } exe && exe.StartsWith(jre, StringComparison.OrdinalIgnoreCase)) return true;
+                    }
+                    catch (Exception ex) when (ex is Win32Exception or InvalidOperationException) { }
+                }
+            }
+            return false;
+        }
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (e.Cancel || _installingOnClose || _sessionEnding) return;
+            if (_prepared is not { } update || _runningApps > 0 || _busy) return;
+            if (!UserPreferences.Load(PreferencesFile).AutoUpdateEnabled) return;
+            if (RuntimeInUse())
+            {
+                _log.Info("Update not installed on close: a print application is still running - next time");
+                return;
+            }
+            e.Cancel = true;
+            _installingOnClose = true;
+            Hide();
+            _ = InstallOnCloseAsync(update);
+        }
+
+        private async Task InstallOnCloseAsync(PreparedUpdate update)
+        {
+            try
+            {
+                await Task.Run(() =>
+                {
+                    if (!UpdateClient.IsIntact(update.Zip, update.Package))
+                        throw new UpdateException("Downloaded update package changed since it was verified.");
+                    var root = UpdateInstaller.Extract(update.Zip, App.AppDir, update.Package.AppOnly);
+                    UpdateInstaller.Apply(root, App.AppDir, m => _log.Info(m));
+                });
+                try { File.Delete(update.Zip); } catch (IOException) { }
+                _log.Info($"Update to {FormatVersion(update.Manifest.Version)} installed on close");
+            }
+            catch (Exception ex) when (ex is UpdateException or IOException or UnauthorizedAccessException
+                                           or InvalidDataException or Win32Exception)
+            {
+                _log.Error($"Update on close failed: {ex}");
+            }
+            finally
+            {
+                Application.Current.Shutdown();
+            }
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _notifier?.Dispose();
+            base.OnClosed(e);
         }
 
         private void BtnUpdate_Click(object sender, RoutedEventArgs e)
@@ -1240,27 +1384,22 @@ namespace JnlpLauncher
             {
                 var progress = new Progress<double>(p => SetStatus(() => TF("UpdateDownloading", p), StatusKind.Busy));
                 SetStatus(() => TF("UpdateDownloading", 0d), StatusKind.Busy);
-                var updatesDir = System.IO.Path.Combine(App.DataDir, "updates");
 
-                // Gleiche Java-Laufzeit wie im Release: nur das kleinere Programmpaket laden
-                var installedJava = RuntimeVersions.ReadInstalledJreVersion(_runtime.JreDir);
-                var installedIcedTea = RuntimeVersions.ReadInstalledIcedTeaVersion(_runtime.IcedTeaDir);
-                var package = manifest.SelectPackage(installedJava, installedIcedTea);
-                _log.Info(package.AppOnly
-                    ? $"Update: program package {package.Asset} (Java {installedJava} / IcedTea-Web {installedIcedTea} unchanged)"
-                    : $"Update: full package {package.Asset} (installed Java {installedJava ?? "?"} / IcedTea-Web {installedIcedTea ?? "?"}, release {manifest.Temurin ?? "?"} / {manifest.IcedTea ?? "?"})");
-
+                // Laeuft der Download im Hintergrund schon: abwarten und dessen Paket nehmen
+                if (_preparing is { } running) await running;
                 string zip;
-                try
+                UpdatePackage package;
+                if (_prepared is { } ready && ready.Manifest.Version == manifest.Version
+                    && await Task.Run(() => UpdateClient.IsIntact(ready.Zip, ready.Package)))
                 {
-                    zip = await client.DownloadAsync(manifest, package, updatesDir, progress);
+                    (zip, package) = (ready.Zip, ready.Package);
+                    _log.Info($"Update: using the package downloaded in the background ({package.Asset})");
                 }
-                catch (Exception ex) when (package.AppOnly && ex is HttpRequestException or UpdateException)
+                else
                 {
-                    _log.Warn($"Program package failed ({ex.Message}) - using the full package");
-                    package = manifest.FullPackage;
-                    zip = await client.DownloadAsync(manifest, package, updatesDir, progress);
+                    (zip, package) = await DownloadPackageAsync(client, manifest, progress);
                 }
+                _prepared = null;
                 _log.Info($"Update downloaded and verified: {zip}");
 
                 SetStatus(() => T("UpdateInstalling"), StatusKind.Busy);
@@ -1323,7 +1462,7 @@ namespace JnlpLauncher
 
         private void ShowMessage(MessageKind kind, string title, string body, string? details = null,
             string? primaryText = null, Action? primary = null, string? secondaryText = null, Action? secondary = null,
-            string? note = null)
+            string? note = null, bool wasHidden = false)
         {
             TxtMsgTitle.Text = title;
             TxtMsgBody.Text = body;
@@ -1346,6 +1485,7 @@ namespace JnlpLauncher
 
             TxtMsgPrimary.Text = primaryText ?? T("Ok");
             _msgPrimaryAction = primary;
+            NotifyIfHidden(kind, title, body, wasHidden);
             BtnMsgSecondary.Visibility = secondaryText == null ? Visibility.Collapsed : Visibility.Visible;
             TxtMsgSecondary.Text = secondaryText ?? string.Empty;
             _msgSecondaryAction = secondary;
@@ -1410,6 +1550,20 @@ namespace JnlpLauncher
                 ChooseFile();
                 e.Handled = true;
             }
+        }
+
+        /// <summary>
+        /// Warnungen und Fehler zusaetzlich als Windows-Benachrichtigung, wenn das Fenster nicht im
+        /// Vordergrund ist - z.B. weil die Druckanwendung davor liegt und Windows das Hervorholen verhindert.
+        /// </summary>
+        private void NotifyIfHidden(MessageKind kind, string title, string body, bool wasHidden)
+        {
+            if (kind == MessageKind.Info) return;
+            if (!wasHidden && IsActive && WindowState != WindowState.Minimized) return;
+            _notifier ??= new TrayNotifier(this, "BL Print Companion");
+            var text = body.Replace("\r", string.Empty).Split("\n\n")[0];
+            var shown = _notifier.Show(title, text, kind == MessageKind.Error ? TrayNotifier.Level.Error : TrayNotifier.Level.Warning);
+            _log.Info(shown ? $"Windows notification shown: {title}" : $"Windows notification not possible: {title}");
         }
 
         // ==================================================================

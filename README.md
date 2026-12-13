@@ -41,7 +41,9 @@ The direct start can be switched off in the settings (gear icon → "Print BL fi
 
 **Language:** The app starts in the Windows display language (English, German or French; otherwise English). It can be switched at the top right; the choice is remembered.
 
-**Updates:** When a new version is available, an **"Update"** button appears at the top right. One click downloads the new version, verifies it and restarts the app. If the Java runtime has not changed, only the smaller program package is downloaded. If the app runs from an ISO or a read-only folder, the download page opens instead.
+**Updates:** New versions are downloaded and verified **in the background** and installed **when you close the app**, without a click. Until then an **"Update"** button at the top right installs right away (the app restarts). If the Java runtime has not changed, only the smaller program package is downloaded. If a print application is still running, the update waits for the next close. Automatic installation can be switched off in the settings (gear icon → "Install updates automatically"); the button stays. If the app runs from an ISO or a read-only folder, the download page opens instead.
+
+**Notifications:** If the app is in the background when something goes wrong (for example "Session expired" while the print application is in front), it also shows a Windows notification. Clicking it brings the app to the front.
 
 **Connection problems:** Gear icon → **"Test connection"** checks Java, Web Start and every approved server (name resolution, HTTPS, the certificate as validated by Windows, and the print application of the loaded BL file). **"Copy support report"** copies versions, the results and the last log lines, with session data removed, so you can send them to IT.
 
@@ -67,7 +69,7 @@ A `.jnlp` file downloads program code from the internet and runs it. Therefore:
 | **Clean environment** | Java starts with a minimal environment. `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `CLASSPATH` etc. from the user profile are not passed on. |
 | **Protection against malicious objects** | Print applications such as the eDoc client read print data as serialized Java objects and ship libraries with known gadget chains (e.g. commons-collections 3.2.1). Java therefore starts with a process-wide deserialization filter (`jdk.serialFilter`) that blocks these classes. It is a pure blocklist: print data (JasperPrint, collections, `byte[]`) stays allowed. Blocked objects are logged as warnings. |
 | **JNDI without remote code** | JNDI may not load code from remote locations (`trustURLCodebase=false`, `useCodebaseOnly=true`), set explicitly instead of relying on the Java default. |
-| **Don't leave the login ticket lying around** | The ERP's JNLP file contains the user ID and session token. After a successful start it is moved from the **Downloads** folder to the **recycle bin** (recoverable). Files elsewhere are left alone. Can be switched off in the settings (gear icon → "Move the JNLP file to the recycle bin after starting"; stored as `"recycleJnlpAfterLaunch": false` in `%LOCALAPPDATA%\BLPrintCompanion\preferences.json`). |
+| **Don't leave the login ticket lying around** | The ERP's JNLP file contains the user ID and session token. Optionally, after a successful start it is moved from the **Downloads** folder to the **recycle bin** (recoverable). Files elsewhere are left alone. **Off by default**; switch it on in the settings (gear icon → "Move the JNLP file to the recycle bin after starting"; stored as `"recycleJnlpAfterLaunch": true` in `%LOCALAPPDATA%\BLPrintCompanion\preferences.json`). |
 | **Verified dependencies** | `build.ps1` downloads Temurin and IcedTea-Web only with SHA-256 verification (Temurin: checksum from the Adoptium API, IcedTea-Web: pinned in the script). |
 | **Verified updates** | `release.json` contains the SHA-256 of the update package and is only downloaded via HTTPS from this repository. **Signed** installations additionally require `release.json` to be signed with **the same key** as the running EXE; whoever can only swap release files but does not own `codesign.pfx` cannot ship an update to them (see [Where does the signing key live?](#where-does-the-signing-key-live)). |
 | **No admin rights** | The EXE never requests elevation (manifest). |
@@ -126,13 +128,15 @@ GitHub Actions (weekly or manually)
         ▼
   App at startup: …/releases/latest/download/release.json
     ├─ newer?  (signed installation: signature matches the certificate of its own EXE?)
+    ├─ yes ▶ background download ▶ verify SHA-256 ▶ on close: verify again ▶ swap files
     └─ yes ▶ Update button ▶ download ▶ verify SHA-256 ▶ swap files ▶ restart
              (program package if the installed Temurin and IcedTea-Web match the release, else complete package)
 ```
 
 - The app uses GitHub's download links, not the API, so there are **no rate limits**, even with many PCs behind the same company IP.
 - While installing, the old files are renamed to `*.old-update`. If anything fails, **everything is rolled back**. `engine_room\logs` is kept. Read-only files are handled.
-- If the print application is still running, the update waits until it is closed.
+- If the print application is still running, the update waits until it is closed. On close, this includes print applications started from another window of the app.
+- **Automatic updates** (default on): the package is checked against the SHA-256 from `release.json` after the download and **again right before installing**, because it waits in `%LOCALAPPDATA%\BLPrintCompanion\updates` until the app is closed. Not installed when Windows shuts down. Off: `"autoUpdate": false` in `preferences.json` or the switch in the settings.
 - New Java versions reach users automatically with the next program update.
 - **Smaller updates:** if the installed Temurin and IcedTea-Web versions are exactly those of the release, only `BLPrintCompanion-app.zip` is downloaded and the installed runtime stays as it is. Otherwise, and if the program package fails, the complete package is used. Older app versions ignore the program package.
 
@@ -282,7 +286,7 @@ Requirements include a public repository, an OSI-approved license and builds via
 | IcedTea configuration | `%LOCALAPPDATA%\BLPrintCompanion\icedtea\` (rewritten on every start) |
 | Windows SmartScreen warns about the setup ("Unknown publisher") | The setup is not publicly signed. "More info" → "Run anyway". With SignPath (see [Signing](#signing)) the warning disappears. |
 | `.jnlp` does not open with the Companion | Right-click → "Open with" → "BL Print Companion" → "Always". Windows does not let programs override a choice the user made earlier. |
-| JNLP file disappeared from Downloads | It was moved to the recycle bin after a successful start because it contains session data. Restore it from there, or turn it off: gear icon → "Move the JNLP file to the recycle bin after starting". |
+| JNLP file disappeared from Downloads | The option "Move the JNLP file to the recycle bin after starting" is switched on (gear icon), so it was moved there after a successful start. Restore it from the recycle bin, or switch the option off. |
 | No update button although there is a release | Check the log. On a **signed** installation, `REJECTED: … signature` means the release is unsigned or signed with a different certificate. |
 
 ---
