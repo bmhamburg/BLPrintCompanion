@@ -25,6 +25,14 @@ namespace BLPrintCompanion.Core
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? RecycleJnlpAfterLaunch { get; set; }
 
+        /// <summary>
+        /// Eine per Doppelklick (Programmargument) geoeffnete, gepruefte BL-Datei sofort drucken.
+        /// Standard: ja. Abschalten in den Einstellungen (<c>"launchOnOpen": false</c>).
+        /// </summary>
+        [JsonPropertyName("launchOnOpen")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? LaunchOnOpen { get; set; }
+
         public static UserPreferences Load(string path)
         {
             try
