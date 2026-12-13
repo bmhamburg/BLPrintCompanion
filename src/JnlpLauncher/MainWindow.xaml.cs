@@ -35,7 +35,8 @@ namespace JnlpLauncher
         // Erst NACH AppVersion initialisieren: statische Felder werden in Deklarationsreihenfolge belegt
         private static readonly HttpClient Http = CreateHttpClient(new HttpClientHandler(), TimeSpan.FromSeconds(15));
         private static readonly HttpClient DownloadHttp = CreateHttpClient(new HttpClientHandler(), TimeSpan.FromMinutes(30));
-        private static readonly HttpClient JarHttp = CreateHttpClient(PublisherTrust.CreateHandler(), TimeSpan.FromMinutes(3));
+        private static readonly ServerCaTrust ServerCas = new();
+        private static readonly HttpClient JarHttp = CreateHttpClient(PublisherTrust.CreateHandler(ServerCas), TimeSpan.FromMinutes(3));
 
         /// <summary>So lange wird nach dem Start auf eine sofortige Fehlermeldung gewartet.</summary>
         private static readonly TimeSpan StartupGrace = TimeSpan.FromSeconds(8);
@@ -482,6 +483,10 @@ namespace JnlpLauncher
                         await Task.Run(() => PublisherTrust.Trust(_runtime, publisher, HostEnvironment(), m => _log.Info(m)));
                     else
                         _log.Info($"Publisher already trusted: {publisher.Name}");
+
+                    // TLS-Wurzel des Servers fuer IcedTea-Web hinterlegen (Cross-Zertifikate, siehe ServerCaTrust)
+                    if (ServerCas.RootFor(mainJar.IdnHost) is { } root && !ServerCaTrust.IsTrusted(_runtime, root))
+                        await Task.Run(() => ServerCaTrust.Trust(_runtime, root, HostEnvironment(), m => _log.Info(m)));
                 }
 
                 // 2. Gepruefte, bereinigte Fassung starten - nicht erneut die Datei vom Datentraeger
@@ -923,13 +928,6 @@ namespace JnlpLauncher
             var client = new UpdateClient(DownloadHttp, repo);
             var version = FormatVersion(manifest.Version);
 
-            if (_update.Status == UpdateCheckStatus.AvailableUnverified)
-            {
-                ShowMessage(MessageKind.Info, T("UpdateTitle"), TF("UpdateUnverified", version),
-                    primaryText: T("OpenDownloadPage"), primary: () => OpenUrl(client.ReleasesPage.AbsoluteUri),
-                    secondaryText: T("Later"));
-                return;
-            }
             if (_runningApps > 0)
             {
                 ShowMessage(MessageKind.Info, T("UpdateTitle"), T("UpdateCloseFirst"));
@@ -942,7 +940,11 @@ namespace JnlpLauncher
                     secondaryText: T("Later"));
                 return;
             }
-            ShowMessage(MessageKind.Info, T("UpdateTitle"), TF("UpdateConfirm", version),
+            // Unsignierte Installation: kein Schluessel fuer die Signaturpruefung. Das Paket wird trotzdem
+            // direkt eingespielt, geprueft ueber HTTPS (nur github.com/<Repository>) und den SHA-256 aus
+            // release.json - dieselbe Vertrauensbasis wie beim ersten Download der App.
+            var confirm = _update.Status == UpdateCheckStatus.AvailableUnverified ? "UpdateUnverified" : "UpdateConfirm";
+            ShowMessage(MessageKind.Info, T("UpdateTitle"), TF(confirm, version),
                 primaryText: T("UpdateInstall"), primary: () => _ = InstallUpdateAsync(client, manifest),
                 secondaryText: T("Later"));
         }

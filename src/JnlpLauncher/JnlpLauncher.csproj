@@ -18,7 +18,7 @@
     <Product>BL Print Companion</Product>
     <Description>Portable Bill of Lading JNLP Launcher</Description>
 
-    <ApplicationIcon>ship.ico</ApplicationIcon>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
     <!-- Self-contained single-file OHNE Trimming (WPF-inkompatibel) -->
@@ -32,7 +32,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Resource Include="ship.ico" />
+    <Resource Include="app.ico" />
     <!-- Schrift Plus Jakarta Sans (SIL Open Font License 1.1), in die EXE eingebettet -->
     <Resource Include="Fonts\*.ttf" />
   </ItemGroup>

@@ -24,6 +24,14 @@ namespace BLPrintCompanion.Core.Tests
         }
 
         [Fact]
+        public void Setup_overwrites_and_removes_read_only_files_without_asking()
+        {
+            var files = Regex.Match(ReadScript(), @"(?m)^Source:.*$").Value;
+            Assert.Contains("overwritereadonly", files);
+            Assert.Contains("uninsremovereadonly", files);
+        }
+
+        [Fact]
         public void Setup_never_asks_for_admin_rights()
         {
             var script = ReadScript();

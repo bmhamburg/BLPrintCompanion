@@ -111,6 +111,7 @@ namespace BLPrintCompanion.Core
                     ["LaunchErrorOutOfMemory"] = "Zu wenig Arbeitsspeicher. Bitte andere Programme schließen und erneut versuchen.",
                     ["LaunchErrorSecurityDenied"] = "Von der Java-Sicherheitsrichtlinie blockiert. Bitte IT-Support kontaktieren.",
                     ["LaunchErrorNotFound"] = "Eine benötigte Datei wurde auf dem Server nicht gefunden.",
+                    ["LaunchErrorDownload"] = "Die Programmdateien konnten nicht vom Server geladen werden (Verbindung oder Zertifikat). Details stehen im Protokoll.",
                     ["PublisherFailed"] = "Der Herausgeber der Druckanwendung konnte nicht geprüft werden:\n{0}\n\nBitte Netzwerk bzw. VPN prüfen und erneut versuchen.",
 
                     // Ersteinrichtung
@@ -168,7 +169,7 @@ namespace BLPrintCompanion.Core
                     ["UpdateFailed"] = "Das Update konnte nicht installiert werden. Die bisherige Version bleibt unverändert.\n\n{0}",
                     ["UpdateCloseFirst"] = "Bitte zuerst die Druckanwendung schließen und dann das Update starten.",
                     ["UpdateManual"] = "Dieser Ordner ist schreibgeschützt. Die neue Version wird im Browser geöffnet, bitte dort herunterladen.",
-                    ["UpdateUnverified"] = "Version {0} ist verfügbar.\n\nDiese Installation ist nicht signiert und kann sich deshalb nicht selbst aktualisieren. Die neue Version wird im Browser geöffnet.",
+                    ["UpdateUnverified"] = "Version {0} ist bereit. Jetzt installieren? Das Programm startet danach neu.\n\nDiese Installation ist nicht signiert: Das Update wird über die sichere Verbindung zu GitHub und seine Prüfsumme geprüft.",
                     ["UpdateTitle"] = "Programm-Update",
                     ["UpdateConfirm"] = "Version {0} ist bereit. Jetzt installieren? Das Programm startet danach neu.",
                     ["UpdateInstall"] = "Jetzt installieren",
@@ -255,6 +256,7 @@ namespace BLPrintCompanion.Core
                     ["LaunchErrorOutOfMemory"] = "Not enough memory. Please close other programs and try again.",
                     ["LaunchErrorSecurityDenied"] = "Blocked by the Java security policy. Please contact IT support.",
                     ["LaunchErrorNotFound"] = "A required file was not found on the server.",
+                    ["LaunchErrorDownload"] = "The program files could not be downloaded from the server (connection or certificate). See the log for details.",
                     ["PublisherFailed"] = "The publisher of the print application could not be checked:\n{0}\n\nPlease check your network or VPN and try again.",
 
                     ["SetupTitle"] = "Set up ERP servers",
@@ -309,7 +311,7 @@ namespace BLPrintCompanion.Core
                     ["UpdateFailed"] = "The update could not be installed. The current version remains unchanged.\n\n{0}",
                     ["UpdateCloseFirst"] = "Please close the print application first, then start the update.",
                     ["UpdateManual"] = "This folder is read-only. The new version will open in your browser, please download it there.",
-                    ["UpdateUnverified"] = "Version {0} is available.\n\nThis installation is not signed and therefore cannot update itself. The new version will open in your browser.",
+                    ["UpdateUnverified"] = "Version {0} is ready. Install now? The program restarts afterwards.\n\nThis installation is not signed: the update is verified via the secure connection to GitHub and its checksum.",
                     ["UpdateTitle"] = "Program update",
                     ["UpdateConfirm"] = "Version {0} is ready. Install now? The program restarts afterwards.",
                     ["UpdateInstall"] = "Install now",
@@ -396,6 +398,7 @@ namespace BLPrintCompanion.Core
                     ["LaunchErrorOutOfMemory"] = "Mémoire insuffisante. Veuillez fermer d’autres programmes et réessayer.",
                     ["LaunchErrorSecurityDenied"] = "Bloqué par la politique de sécurité Java. Veuillez contacter le support informatique.",
                     ["LaunchErrorNotFound"] = "Un fichier nécessaire est introuvable sur le serveur.",
+                    ["LaunchErrorDownload"] = "Les fichiers du programme n’ont pas pu être téléchargés depuis le serveur (connexion ou certificat). Détails dans le journal.",
                     ["PublisherFailed"] = "L’éditeur de l’application d’impression n’a pas pu être vérifié :\n{0}\n\nVeuillez vérifier le réseau ou le VPN et réessayer.",
 
                     ["SetupTitle"] = "Configurer les serveurs ERP",
@@ -450,7 +453,7 @@ namespace BLPrintCompanion.Core
                     ["UpdateFailed"] = "La mise à jour n’a pas pu être installée. La version actuelle reste inchangée.\n\n{0}",
                     ["UpdateCloseFirst"] = "Veuillez d’abord fermer l’application d’impression, puis lancer la mise à jour.",
                     ["UpdateManual"] = "Ce dossier est en lecture seule. La nouvelle version s’ouvre dans le navigateur, veuillez la télécharger là.",
-                    ["UpdateUnverified"] = "La version {0} est disponible.\n\nCette installation n’est pas signée et ne peut donc pas se mettre à jour elle-même. La nouvelle version s’ouvre dans le navigateur.",
+                    ["UpdateUnverified"] = "La version {0} est prête. L’installer maintenant ? Le programme redémarrera ensuite.\n\nCette installation n’est pas signée : la mise à jour est vérifiée via la connexion sécurisée à GitHub et sa somme de contrôle.",
                     ["UpdateTitle"] = "Mise à jour du programme",
                     ["UpdateConfirm"] = "La version {0} est prête. L’installer maintenant ? Le programme redémarrera ensuite.",
                     ["UpdateInstall"] = "Installer maintenant",

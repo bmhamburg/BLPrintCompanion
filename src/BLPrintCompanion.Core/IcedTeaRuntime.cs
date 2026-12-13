@@ -61,6 +61,8 @@ namespace BLPrintCompanion.Core
         public string ItwConfigDir => Path.Combine(XdgConfigHome, "icedtea-web");
         public string DeploymentPropertiesFile => Path.Combine(ItwConfigDir, "deployment.properties");
         public string TrustStoreFile => Path.Combine(ItwConfigDir, "security", "trusted.certs");
+        /// <summary>Zusaetzliche Wurzelzertifikate fuer TLS (IcedTea-Web: Benutzer-CA-Speicher).</summary>
+        public string CaTrustStoreFile => Path.Combine(ItwConfigDir, "security", "trusted.cacerts");
         public string StagingDir => Path.Combine(DataDir, "launch");
 
         /// <param name="runtimeDir">engine_room\runtime neben der EXE (darf schreibgeschuetzt sein, z.B. ISO).</param>

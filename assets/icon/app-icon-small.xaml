@@ -1,0 +1,6 @@
+<!-- Vereinfachte Variante fuer 16-24 px (Taskleiste, Explorer-Liste). Erzeugen: assets\icon\build-icon.ps1 -->
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="256" Height="256">
+<Rectangle Canvas.Left="0" Canvas.Top="0" Width="256" Height="256" RadiusX="48" RadiusY="48"><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#4A6BF5" Offset="0"/><GradientStop Color="#1F3CC0" Offset="1"/></LinearGradientBrush></Rectangle.Fill></Rectangle>
+<TextBlock Canvas.Left="0" Canvas.Top="8" Width="256" TextAlignment="Center" FontFamily="Segoe UI" FontWeight="Black" FontSize="160" Foreground="#FFFFFF" Text="BL"/>
+<Rectangle Canvas.Left="40" Canvas.Top="208" Width="176" Height="22" RadiusX="11" RadiusY="11" Fill="#B9C8FF"/>
+</Canvas>

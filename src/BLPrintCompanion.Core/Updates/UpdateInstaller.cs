@@ -48,7 +48,7 @@ namespace BLPrintCompanion.Core.Updates
         public static string Extract(string zipPath, string appDir)
         {
             var staging = Path.Combine(appDir, StagingDirName);
-            if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+            if (Directory.Exists(staging)) DeleteEntry(staging);
             Directory.CreateDirectory(staging);
 
             // ExtractToDirectory verhindert Pfade ausserhalb des Zielordners ("Zip Slip")
@@ -178,8 +178,23 @@ namespace BLPrintCompanion.Core.Updates
 
         private static void DeleteEntry(string p)
         {
-            if (Directory.Exists(p)) Directory.Delete(p, recursive: true);
-            else if (File.Exists(p)) File.Delete(p);
+            if (Directory.Exists(p))
+            {
+                // Schreibgeschuetzte Dateien (z.B. aus einem JDK-Archiv) wuerden Directory.Delete scheitern lassen
+                foreach (var f in Directory.EnumerateFiles(p, "*", SearchOption.AllDirectories)) ClearReadOnly(f);
+                Directory.Delete(p, recursive: true);
+            }
+            else if (File.Exists(p))
+            {
+                ClearReadOnly(p);
+                File.Delete(p);
+            }
+        }
+
+        private static void ClearReadOnly(string file)
+        {
+            var attributes = File.GetAttributes(file);
+            if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
         }
 
         private static void TryDelete(string p)
