@@ -3,6 +3,8 @@
 *.p12
 codesign.*
 PFX-PASSWORT.txt
+# Privater Schluessel fuer die Update-Signatur (tools/UpdateSigning new-key)
+*.key
 .env
 .env.*
 
