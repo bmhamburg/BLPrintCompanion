@@ -227,6 +227,55 @@ namespace BLPrintCompanion.Core.Tests
         }
 
         [Fact]
+        public void Install_extracts_and_applies_and_releases_the_lock()
+        {
+            var app = CreateInstalledApp();
+            UpdateInstaller.Install(CreatePackageZip(), app);
+
+            Assert.Equal("new-exe", File.ReadAllText(Path.Combine(app, "BLPrintCompanion.exe")));
+            Assert.False(Directory.Exists(Path.Combine(app, UpdateInstaller.StagingDirName)));
+            Assert.False(File.Exists(Path.Combine(app, InstallationLock.UpdateLockName)));
+            Assert.True(UpdateInstaller.CleanupLeftovers(app));
+        }
+
+        [Fact]
+        public void Install_is_refused_while_another_process_installs()
+        {
+            var app = CreateInstalledApp();
+            var zip = CreatePackageZip();
+            using (InstallationLock.TryEnterUpdate(app))
+            {
+                Assert.Throws<UpdateException>(() => UpdateInstaller.Install(zip, app));
+            }
+            Assert.Equal("old-exe", File.ReadAllText(Path.Combine(app, "BLPrintCompanion.exe")));
+            Assert.False(Directory.Exists(Path.Combine(app, UpdateInstaller.StagingDirName)));
+        }
+
+        [Fact]
+        public void Cleanup_leaves_a_running_installation_of_another_process_alone()
+        {
+            // Zweite Instanz startet, waehrend die erste mitten im Austausch ist: EXE schon umbenannt,
+            // neue noch nicht an ihrem Platz, Staging-Ordner in Benutzung
+            var app = CreateInstalledApp();
+            var exe = Path.Combine(app, "BLPrintCompanion.exe");
+            var staging = Path.Combine(app, UpdateInstaller.StagingDirName);
+            using (InstallationLock.TryEnterUpdate(app))
+            {
+                Directory.CreateDirectory(staging);
+                File.Move(exe, exe + UpdateInstaller.OldSuffix);
+
+                Assert.False(UpdateInstaller.CleanupLeftovers(app));
+                Assert.True(Directory.Exists(staging));
+                Assert.True(File.Exists(exe + UpdateInstaller.OldSuffix));
+                Assert.False(File.Exists(exe));
+            }
+            // Danach (z.B. die erste Instanz ist abgestuerzt): aufraeumen und alte EXE zurueckholen
+            Assert.True(UpdateInstaller.CleanupLeftovers(app));
+            Assert.False(Directory.Exists(staging));
+            Assert.True(File.Exists(exe));
+        }
+
+        [Fact]
         public void Read_only_leftovers_are_removed()
         {
             // JDK-Archive enthalten teils schreibgeschuetzte Dateien (z.B. lib\currency.data)
