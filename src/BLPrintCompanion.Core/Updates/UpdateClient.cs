@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -34,10 +35,13 @@ namespace BLPrintCompanion.Core.Updates
     /// keine Rate-Limits, auch wenn viele Benutzer hinter derselben Firmen-IP sitzen.
     ///
     /// Vertrauenskette:
-    ///  1. release.json ist mit dem Code-Signing-Schluessel signiert (release.json.sig).
-    ///  2. Die Signatur wird gegen das Zertifikat der LAUFENDEN, signierten EXE geprueft.
+    ///  1. release.json ist mit dem eigenen Update-Schluessel signiert (release.json.keysig); der
+    ///     oeffentliche Schluessel ist in die App eingebettet (<see cref="UpdateSigning"/>).
+    ///     Braucht kein Code-Signing-Zertifikat und gilt damit auch fuer unsignierte Installationen.
+    ///  2. Ist die laufende EXE signiert, muss release.json ZUSAETZLICH mit dem Code-Signing-Schluessel
+    ///     signiert sein (release.json.sig), geprueft gegen das Zertifikat der laufenden EXE.
     ///  3. release.json enthaelt den SHA-256 des ZIP-Pakets -> deckt alle Dateien ab.
-    /// Ist die laufende EXE unsigniert, gibt es keinen Schluessel: dann schuetzen nur HTTPS + Hash
+    /// Ist kein Schluessel eingebettet UND die laufende EXE unsigniert, schuetzen nur HTTPS + Hash
     /// (dieselbe Vertrauensbasis wie beim ersten Download der unsignierten App).
     /// </summary>
     public sealed class UpdateClient
@@ -47,14 +51,22 @@ namespace BLPrintCompanion.Core.Updates
         private readonly HttpClient _http;
         public string Repository { get; }
 
-        public UpdateClient(HttpClient http, string repository)
+        private readonly IReadOnlyList<byte[]> _trustedKeys;
+
+        /// <param name="trustedKeys">
+        /// Oeffentliche Schluessel, mit denen release.json signiert sein muss.
+        /// null = die in die App eingebetteten (<see cref="UpdateSigning.EmbeddedKeys"/>).
+        /// </param>
+        public UpdateClient(HttpClient http, string repository, IReadOnlyList<byte[]>? trustedKeys = null)
         {
             _http = http;
             Repository = repository;
+            _trustedKeys = trustedKeys ?? UpdateSigning.EmbeddedKeys;
         }
 
         public Uri ManifestUrl => new($"https://github.com/{Repository}/releases/latest/download/{UpdateManifest.FileName}");
         public Uri SignatureUrl => new($"https://github.com/{Repository}/releases/latest/download/{UpdateManifest.SignatureFileName}");
+        public Uri KeySignatureUrl => new($"https://github.com/{Repository}/releases/latest/download/{UpdateSigning.SignatureFileName}");
         public Uri ReleasesPage => new($"https://github.com/{Repository}/releases/latest");
 
         public Uri PackageUrl(UpdateManifest m) => PackageUrl(m, m.FullPackage);
@@ -73,6 +85,18 @@ namespace BLPrintCompanion.Core.Updates
             if (manifest.Version <= current)
                 return new UpdateCheckResult(UpdateCheckStatus.UpToDate, manifest, string.Empty);
 
+            // Eigener Update-Schluessel: gilt fuer jede Installation, ob signiert oder nicht
+            var keyVerified = false;
+            if (_trustedKeys.Count > 0)
+            {
+                var keySigBytes = await GetSmallAsync(KeySignatureUrl, ct).ConfigureAwait(false);
+                if (keySigBytes == null)
+                    return new UpdateCheckResult(UpdateCheckStatus.Rejected, manifest, UpdateSigning.SignatureFileName + " missing");
+                if (!UpdateSigning.Verify(manifestBytes, Encoding.ASCII.GetString(keySigBytes), _trustedKeys))
+                    return new UpdateCheckResult(UpdateCheckStatus.Rejected, manifest, "invalid update key signature");
+                keyVerified = true;
+            }
+
             if (trustedSigner != null)
             {
                 var sigBytes = await GetSmallAsync(SignatureUrl, ct).ConfigureAwait(false);
@@ -82,11 +106,13 @@ namespace BLPrintCompanion.Core.Updates
                     return new UpdateCheckResult(UpdateCheckStatus.Rejected, manifest, "invalid signature");
             }
 
-            // Ohne eigene Signatur gibt es keinen Schluessel, gegen den geprueft werden kann:
-            // Integritaet nur ueber HTTPS und den SHA-256 aus release.json (prueft DownloadAsync).
-            return trustedSigner == null
-                ? new UpdateCheckResult(UpdateCheckStatus.AvailableUnverified, manifest, "unsigned installation: verified by HTTPS and SHA-256 only")
-                : new UpdateCheckResult(UpdateCheckStatus.Available, manifest, "signature verified");
+            // Weder Update-Schluessel noch eigene Signatur: Es gibt nichts, wogegen geprueft werden kann.
+            // Integritaet dann nur ueber HTTPS und den SHA-256 aus release.json (prueft DownloadAsync).
+            if (!keyVerified && trustedSigner == null)
+                return new UpdateCheckResult(UpdateCheckStatus.AvailableUnverified, manifest, "no update key embedded, unsigned installation: verified by HTTPS and SHA-256 only");
+            return new UpdateCheckResult(UpdateCheckStatus.Available, manifest,
+                keyVerified && trustedSigner != null ? "update key and code signing signature verified"
+                : keyVerified ? "update key signature verified" : "signature verified");
         }
 
         /// <summary>Laedt das volle Paket herunter und prueft den SHA-256 aus dem Manifest.</summary>

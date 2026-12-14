@@ -17,6 +17,11 @@
     <InternalsVisibleTo Include="BLPrintCompanion.Core.Tests" />
   </ItemGroup>
 
+  <!-- Oeffentliche Schluessel fuer die Signatur von release.json (siehe Updates/UpdateSigning.cs) -->
+  <ItemGroup>
+    <EmbeddedResource Include="Updates\update-signing-keys.pem" LogicalName="BLPrintCompanion.Core.Updates.update-signing-keys.pem" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.1" />
   </ItemGroup>

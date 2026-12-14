@@ -97,10 +97,12 @@ namespace BLPrintCompanion.Core.Tests
             }
         }
 
+        // Ohne Update-Schluessel (trustedKeys leer): Verhalten wie vor Einfuehrung der Schluesselsignatur.
+        // Die Pruefung mit Schluessel steht in UpdateSigningTests.
         private (UpdateClient Client, FakeHandler Handler) NewClient()
         {
             var h = new FakeHandler();
-            return (new UpdateClient(new HttpClient(h), "owner/repo"), h);
+            return (new UpdateClient(new HttpClient(h), "owner/repo", Array.Empty<byte[]>()), h);
         }
 
         [Fact]

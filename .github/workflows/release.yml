@@ -4,7 +4,15 @@
 #
 # Die App findet neue Releases selbst (Update-Knopf oben rechts) und spielt sie ein.
 #
-# Signieren (empfohlen): Repository-Secrets anlegen
+# Update-Schluessel (empfohlen, braucht kein Zertifikat): Secret der Umgebung "release"
+#   UPDATE_SIGNING_KEY     Inhalt der Datei update-signing.key (erzeugt mit
+#                          dotnet run --project tools/UpdateSigning -- new-key)
+# Damit wird release.json signiert (release.json.keysig). Die App prueft das gegen den eingebetteten
+# oeffentlichen Schluessel (src/BLPrintCompanion.Core/Updates/update-signing-keys.pem). Steht dort ein
+# Schluessel und fehlt das Secret, bricht das Release ab, statt ein Update zu veroeffentlichen, das
+# alle Installationen ablehnen wuerden.
+#
+# Code-Signing (optional, zusaetzlich): Repository-Secrets anlegen
 #   CODESIGN_PFX_BASE64    Inhalt von codesign.pfx als Base64
 #                          PowerShell: [Convert]::ToBase64String([IO.File]::ReadAllBytes("codesign.pfx")) | Set-Clipboard
 #   CODESIGN_PFX_PASSWORD  Passwort der PFX-Datei
@@ -134,6 +142,19 @@ jobs:
             if ($signArgs.SignCert) { Remove-Item $signArgs.SignCert -Force -ErrorAction SilentlyContinue }
           }
 
+      # Signiert dist/release.json mit dem eigenen Update-Schluessel -> dist/release.json.keysig.
+      # Nur dieser Schritt bekommt den privaten Schluessel.
+      - name: Sign update manifest
+        shell: pwsh
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          dotnet run --project tools/UpdateSigning -c Release -- sign dist/release.json
+          if ($LASTEXITCODE -ne 0) { throw "Signing release.json failed." }
+          if (-not (Test-Path dist/release.json.keysig)) {
+            Write-Host "::warning::UPDATE_SIGNING_KEY is not set - release.json is not signed with the update key."
+          }
+
       - name: Publish GitHub release
         shell: pwsh
         env:
@@ -143,6 +164,7 @@ jobs:
         run: |
           $m = Get-Content dist/release.json -Raw | ConvertFrom-Json
           $signed = Test-Path dist/release.json.sig
+          $keySigned = Test-Path dist/release.json.keysig
           $notes = @"
           **$env:REASON**
 
@@ -152,7 +174,8 @@ jobs:
           | Eclipse Temurin JDK 8 | $($m.temurin) |
           | IcedTea-Web | $($m.icedtea) |
           | Commit | $env:GITHUB_SHA |
-          | Signiert / Signed / Signé | $(if ($signed) { 'ja / yes / oui' } else { 'nein / no / non' }) |
+          | Update-Signatur / Update signature / Signature de mise à jour | $(if ($keySigned) { 'ja / yes / oui' } else { 'nein / no / non' }) |
+          | Code-Signing / Code signing / Signature de code | $(if ($signed) { 'ja / yes / oui' } else { 'nein / no / non' }) |
 
           **DE:** Installierte Versionen zeigen das Update automatisch an (Knopf oben rechts). Neuinstallation: ``BLPrintCompanion-Setup.exe`` herunterladen und starten (keine Adminrechte nötig). Ohne Installation: ``BLPrintCompanion.zip`` entpacken und ``BLPrintCompanion.exe`` starten.
 
@@ -161,10 +184,12 @@ jobs:
           **FR :** Les installations existantes proposent cette mise à jour automatiquement (bouton en haut à droite). Nouvelle installation : télécharger et lancer ``BLPrintCompanion-Setup.exe`` (sans droits administrateur). Version portable : extraire ``BLPrintCompanion.zip`` et lancer ``BLPrintCompanion.exe``.
           "@
           $assets = @("dist/BLPrintCompanion-Setup.exe", "dist/BLPrintCompanion.zip", "dist/BLPrintCompanion-app.zip", "dist/release.json", "dist/SHA256SUMS.txt")
+          if ($keySigned) { $assets += "dist/release.json.keysig" }
           if ($signed) {
             $assets += "dist/release.json.sig"
           } else {
-            # Unsigniert direkt veroeffentlichen: Die (unsignierten) Installationen pruefen HTTPS + SHA-256
-            Write-Host "::warning::Unsigned build - published as a regular release (installations verify HTTPS and SHA-256 only)."
+            # Ohne Code-Signing veroeffentlichen: Unsignierte Installationen pruefen die Update-Signatur
+            # (falls ein Schluessel eingebettet ist), sonst nur HTTPS + SHA-256
+            Write-Host "::warning::Build without code signing - published as a regular release."
           }
           gh release create "v$env:VERSION" @assets --title "BL Print Companion $env:VERSION" --notes $notes --target $env:GITHUB_SHA --latest

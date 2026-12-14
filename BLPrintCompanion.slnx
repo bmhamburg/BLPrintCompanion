@@ -3,6 +3,9 @@
     <Project Path="src/BLPrintCompanion.Core/BLPrintCompanion.Core.csproj" />
     <Project Path="src/JnlpLauncher/JnlpLauncher.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/UpdateSigning/UpdateSigning.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BLPrintCompanion.Core.Tests/BLPrintCompanion.Core.Tests.csproj" />
   </Folder>

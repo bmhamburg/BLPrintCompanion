@@ -71,11 +71,12 @@ A `.jnlp` file downloads program code from the internet and runs it. Therefore:
 | **JNDI without remote code** | JNDI may not load code from remote locations (`trustURLCodebase=false`, `useCodebaseOnly=true`), set explicitly instead of relying on the Java default. |
 | **Don't leave the login ticket lying around** | The ERP's JNLP file contains the user ID and session token. Optionally, after a successful start it is moved from the **Downloads** folder to the **recycle bin** (recoverable). Files elsewhere are left alone. **Off by default**; switch it on in the settings (gear icon → "Move the JNLP file to the recycle bin after starting"; stored as `"recycleJnlpAfterLaunch": true` in `%LOCALAPPDATA%\BLPrintCompanion\preferences.json`). |
 | **Verified dependencies** | `build.ps1` downloads Temurin and IcedTea-Web only with SHA-256 verification (Temurin: checksum from the Adoptium API, IcedTea-Web: pinned in the script). |
-| **Verified updates** | `release.json` contains the SHA-256 of the update package and is only downloaded via HTTPS from this repository. **Signed** installations additionally require `release.json` to be signed with **the same key** as the running EXE; whoever can only swap release files but does not own `codesign.pfx` cannot ship an update to them (see [Where does the signing key live?](#where-does-the-signing-key-live)). |
+| **Verified updates** | `release.json` contains the SHA-256 of the update package and is only downloaded via HTTPS from this repository. Once an **update signing key** is embedded (see [Update signing key](#update-signing-key)), every installation only accepts releases whose `release.json` is signed with it; no code signing certificate is needed. **Code-signed** installations additionally require `release.json` to be signed with **the same key** as the running EXE; whoever can only swap release files but does not own `codesign.pfx` cannot ship an update to them (see [Where does the signing key live?](#where-does-the-signing-key-live)). |
 | **No admin rights** | The EXE never requests elevation (manifest). |
 
 **Known limits:**
-- If the installed EXE is **unsigned** (the current releases), there is no key to check against. Updates are then protected by HTTPS and SHA-256 only.
+- As long as **no update signing key** is embedded and the installed EXE is **unsigned**, there is no key to check against. Updates are then protected by HTTPS and SHA-256 only.
+- The update signature proves that a release comes from the holder of the private key. It does not protect against a stolen private key, and an installation that predates the key accepts its next update unchecked.
 - Every publisher whose signed JAR is hosted on an approved server is trusted. The allowlist is therefore the real boundary.
 - An approved JNLP file can load another JNLP file from the approved server via `<extension>`. The Companion cannot check that file's content before the start.
 - Where the print application connects **after** it has started is not checked. In the eDoc client this address is stored encrypted in the JNLP (`jnlp.ip`/`jnlp.port`).
@@ -127,7 +128,8 @@ GitHub Actions (weekly or manually)
     └─ SHA256SUMS.txt
         ▼
   App at startup: …/releases/latest/download/release.json
-    ├─ newer?  (signed installation: signature matches the certificate of its own EXE?)
+    ├─ newer?  (release.json.keysig matches an embedded update key? signed installation:
+    │           signature also matches the certificate of its own EXE?)
     ├─ yes ▶ background download ▶ verify SHA-256 ▶ on close: verify again ▶ swap files
     └─ yes ▶ Update button ▶ download ▶ verify SHA-256 ▶ swap files ▶ restart
              (program package if the installed Temurin and IcedTea-Web match the release, else complete package)
@@ -144,16 +146,40 @@ GitHub Actions (weekly or manually)
 
 1. **Make the repository public.** The app downloads updates without signing in.
 2. **Check the default branch.** Scheduled workflows only run on the default branch (e.g. `main`), and releases are only created from there.
-3. **Optional – signing:** create the environment `release` under *Settings → Environments → New environment* and add these **environment secrets** there (not as repository secrets, so only the release job gets them):
+3. **Recommended – update signing key:** see [Update signing key](#update-signing-key).
+4. **Optional – code signing:** create the environment `release` under *Settings → Environments → New environment* and add these **environment secrets** there (not as repository secrets, so only the release job gets them):
    - `CODESIGN_PFX_BASE64`: content of `codesign.pfx` as Base64:
      `[Convert]::ToBase64String([IO.File]::ReadAllBytes("codesign.pfx")) | Set-Clipboard`
    - `CODESIGN_PFX_PASSWORD`: its password.
 
    Without these secrets the release is published **unsigned**; unsigned installations accept it (HTTPS + SHA-256). Signed installations reject unsigned releases, so set up the secrets once signed installations exist. Under *Deployment branches* add the default branch; optionally *Required reviewers* if every release should be approved first.
-4. Start the **first release** via *Actions → Release → Run workflow*.
-5. Update installations that predate the first version with an updater once by hand.
+5. Start the **first release** via *Actions → Release → Run workflow*.
+6. Update installations that predate the first version with an updater once by hand.
 
 > **Important:** Once you sign, all releases must be signed with **the same** `codesign.pfx` that signed the distributed EXE files. With a new certificate, existing signed installations reject updates and must be updated once by hand.
+
+### Update signing key
+
+`release.json` is signed with your own key pair (ECDSA P-256), independent of any code signing certificate. The **public** key is compiled into the app (`src/BLPrintCompanion.Core/Updates/update-signing-keys.pem`); the **private** key stays with you. Whoever can only swap release files or upload assets, but does not have the private key, can no longer ship an update.
+
+One-time setup:
+
+1. Create the key pair in the repository root:
+   ```powershell
+   dotnet run --project tools/UpdateSigning -- new-key
+   ```
+   This writes the private key to `update-signing.key` (excluded via `.gitignore`) and appends the public key to `update-signing-keys.pem`.
+2. **Back up `update-signing.key`** somewhere safe (password manager). Without it you cannot publish updates to installations that trust the key; they would have to be reinstalled by hand.
+3. Add the content of `update-signing.key` as the secret `UPDATE_SIGNING_KEY` of the environment `release` (*Settings → Environments → release*).
+4. Commit `update-signing-keys.pem` and publish a release.
+
+How it behaves:
+
+- **No key in `update-signing-keys.pem`:** nothing changes (HTTPS + SHA-256, plus the certificate check for code-signed installations).
+- **Key present:** the release workflow signs `release.json` and uploads `release.json.keysig`. If the secret is missing or does not match the embedded key, the workflow **fails** instead of publishing a release every installation would reject.
+- Installations that do not contain the key yet accept the first signed release as before. From that version on they **require** a valid `release.json.keysig`.
+- **Signing by hand** (for example if the key should not be stored at GitHub): `dotnet run --project tools/UpdateSigning -- sign dist\release.json --key update-signing.key`, then upload `dist\release.json.keysig` with the other release files. `... -- verify dist\release.json` checks the result.
+- **Changing the key:** add the new public key to `update-signing-keys.pem` **in addition**, publish one release signed with the old key, then switch the secret to the new key and remove the old public key in a later release.
 
 ### Where does the signing key live?
 
@@ -178,7 +204,7 @@ With the secret option, also use:
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `ci.yml` | every push / pull request | build, unit tests (Linux and Windows), syntax check of the PowerShell scripts, Windows package |
-| `release.yml` | Tuesdays if a new Temurin 8 has been released, or manually | tests, build and release (signed if the secrets are set, otherwise unsigned) |
+| `release.yml` | Tuesdays if a new Temurin 8 has been released, or manually | tests, build, update signature and release (code-signed if the secrets are set, otherwise unsigned) |
 | `dependabot.yml` | monthly | pull requests for new versions of GitHub Actions and NuGet packages |
 
 GitHub Actions are pinned to commit SHAs (protection against tampered tags).

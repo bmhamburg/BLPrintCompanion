@@ -499,7 +499,7 @@ if ($Package -contains "None") { Write-Info "Kein Paket." }
 
 # Update-Manifest fuer die In-App-Updates (nur zusammen mit dem ZIP sinnvoll)
 $ManifestPath = Join-Path $DistDir "release.json"
-foreach ($old in @($ManifestPath, "$ManifestPath.sig")) { if (Test-Path $old) { Remove-Item $old -Force } }
+foreach ($old in @($ManifestPath, "$ManifestPath.sig", "$ManifestPath.keysig")) { if (Test-Path $old) { Remove-Item $old -Force } }
 if ($LocalSettings -and (Test-Path $ZipPath)) {
     Write-Info "Kein release.json: Dieses Paket enthaelt Firmendaten und ist nur fuer die interne Verteilung."
 } elseif (Test-Path $ZipPath) {
@@ -522,7 +522,8 @@ if ($LocalSettings -and (Test-Path $ZipPath)) {
     }
     Write-ReleaseManifest -Path $ManifestPath -Data $manifest -SigningCert $SigningCert
     if ($SigningCert) { Write-Ok "release.json + release.json.sig (signiert)" }
-    else { Write-Warn "release.json ist NICHT signiert (ohne -Sign). Signierte Installationen lehnen dieses Update ab." }
+    else { Write-Warn "release.json ist NICHT mit dem Zertifikat signiert (ohne -Sign). Signierte Installationen lehnen dieses Update ab." }
+    Write-Info "Update-Signatur (release.json.keysig): dotnet run --project tools\UpdateSigning -- sign dist\release.json --key update-signing.key"
 }
 if ($SigningCert) { $SigningCert.Dispose() }
 
