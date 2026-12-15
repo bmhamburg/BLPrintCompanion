@@ -63,6 +63,9 @@ namespace JnlpLauncher
         private int _runningApps;         // laufende Druckanwendungen
         private string? _fileAwaitingSetup;
         private string? _launchOnOpenPath;  // per Doppelklick geoeffnete Datei: einmal direkt starten
+        /// <summary>Von weiteren Starts weitergereichte Dateien, die noch nicht an der Reihe waren.</summary>
+        private readonly Queue<string> _handedOver = new();
+        private bool _closing;
         private IReadOnlyList<DiagnosticResult>? _diagResults;
         private bool _diagRunning;
         private UpdateCheckResult? _update;
@@ -188,6 +191,7 @@ namespace JnlpLauncher
                 SelectFile(_initialFile);
             }
 
+            ProcessHandedOverFiles();
             _ = CheckForUpdateAsync();
         }
 
@@ -437,6 +441,58 @@ namespace JnlpLauncher
             }
         }
 
+        // ------------------------------------------------------------------
+        // Weitere Starts (Einzelinstanz): Datei kommt vom zweiten Prozess hier an
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Ein weiterer Start hat seinen Aufruf weitergereicht: Fenster nach vorn holen und die Datei so
+        /// behandeln, als waere die App mit ihr gestartet worden. false = Fenster wird gerade geschlossen.
+        /// </summary>
+        public bool AcceptHandOver(string? file)
+        {
+            if (_closing) return false;
+            BringToFront();
+            if (string.IsNullOrWhiteSpace(file)) return true;
+
+            _log.Info($"Second start handed over: {System.IO.Path.GetFileName(file)}");
+            _handedOver.Enqueue(file);
+            ProcessHandedOverFiles();
+            return true;
+        }
+
+        private void BringToFront()
+        {
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+            // Falls Windows das Aktivieren verweigert: wenigstens sichtbar ueber die anderen Fenster legen
+            Topmost = true;
+            Topmost = false;
+        }
+
+        /// <summary>
+        /// Arbeitet weitergereichte Dateien ab, sobald das Fenster frei ist. Waehrend ein Start vorbereitet
+        /// wird, ein Update laeuft oder eine Meldung offen ist, bleiben sie in der Warteschlange.
+        /// </summary>
+        private void ProcessHandedOverFiles()
+        {
+            while (_handedOver.Count > 0 && !_closing && _runtimeReady && !_busy && _settings != null)
+            {
+                if (SetupSheet.Visibility == Visibility.Visible)
+                {
+                    // Einrichtung laeuft: Eingabe nicht stoeren, Datei nach dem Speichern pruefen und starten
+                    _launchOnOpenPath = _fileAwaitingSetup = _handedOver.Dequeue();
+                    continue;
+                }
+                if (MessageSheet.Visibility == Visibility.Visible) return; // erst die Meldung lesen lassen
+                if (SettingsSheet.Visibility == Visibility.Visible) CloseSheets();
+
+                var file = _handedOver.Dequeue();
+                _launchOnOpenPath = file;
+                SelectFile(file);
+            }
+        }
+
         private void RenderSelection()
         {
             RenderHero();
@@ -517,6 +573,7 @@ namespace JnlpLauncher
             if (file is not { IsTrusted: true, Content: not null, Info: not null } || _busy || !_runtimeReady) return;
 
             SetBusy(true);
+            var preparing = true; // dieser Aufruf haelt _busy (nicht ein spaeterer, waehrend hier noch ueberwacht wird)
             string? staged = null;
             try
             {
@@ -576,6 +633,7 @@ namespace JnlpLauncher
                     SetStatus(() => T("StatusStarted"), StatusKind.Success);
                     RecycleSourceJnlp(sourcePath);
                 }
+                preparing = false;
                 SetBusy(false);
                 await monitor;
             }
@@ -599,7 +657,7 @@ namespace JnlpLauncher
             finally
             {
                 if (staged != null) IcedTeaRuntime.DeleteStaged(staged);
-                if (_busy) SetBusy(false);
+                if (preparing) SetBusy(false);
             }
         }
 
@@ -760,6 +818,7 @@ namespace JnlpLauncher
             _busy = busy;
             RenderLaunchButton();
             UpdateControls();
+            if (!busy && _handedOver.Count > 0) Dispatcher.BeginInvoke(ProcessHandedOverFiles);
         }
 
         private void RenderLaunchButton()
@@ -1303,7 +1362,12 @@ namespace JnlpLauncher
         protected override void OnClosing(CancelEventArgs e)
         {
             base.OnClosing(e);
-            if (e.Cancel || _installingOnClose || _sessionEnding) return;
+            if (e.Cancel) return;
+            // Ab hier nimmt das Fenster keine Dateien weiterer Starts mehr an: ein neuer Start wartet,
+            // bis diese Instanz beendet (und ein Update installiert) ist, und uebernimmt dann selbst.
+            _closing = true;
+            App.StopAcceptingHandOvers();
+            if (_installingOnClose || _sessionEnding) return;
             if (_prepared is not { } update || _runningApps > 0 || _busy) return;
             if (!UserPreferences.Load(PreferencesFile).AutoUpdateEnabled) return;
             if (RuntimeInUse())
@@ -1311,13 +1375,18 @@ namespace JnlpLauncher
                 _log.Info("Update not installed on close: a print application is still running - next time");
                 return;
             }
+            if (App.TryClaimSoleUse() is not { } soleUse)
+            {
+                _log.Info("Update not installed on close: another BL Print Companion is using this folder - next time");
+                return;
+            }
             e.Cancel = true;
             _installingOnClose = true;
             Hide();
-            _ = InstallOnCloseAsync(update);
+            _ = InstallOnCloseAsync(update, soleUse);
         }
 
-        private async Task InstallOnCloseAsync(PreparedUpdate update)
+        private async Task InstallOnCloseAsync(PreparedUpdate update, InstallationLock soleUse)
         {
             try
             {
@@ -1325,8 +1394,7 @@ namespace JnlpLauncher
                 {
                     if (!UpdateClient.IsIntact(update.Zip, update.Package))
                         throw new UpdateException("Downloaded update package changed since it was verified.");
-                    var root = UpdateInstaller.Extract(update.Zip, App.AppDir, update.Package.AppOnly);
-                    UpdateInstaller.Apply(root, App.AppDir, m => _log.Info(m));
+                    UpdateInstaller.Install(update.Zip, App.AppDir, update.Package.AppOnly, m => _log.Info(m));
                 });
                 try { File.Delete(update.Zip); } catch (IOException) { }
                 _log.Info($"Update to {FormatVersion(update.Manifest.Version)} installed on close");
@@ -1338,6 +1406,7 @@ namespace JnlpLauncher
             }
             finally
             {
+                soleUse.Dispose();
                 Application.Current.Shutdown();
             }
         }
@@ -1399,24 +1468,44 @@ namespace JnlpLauncher
                 {
                     (zip, package) = await DownloadPackageAsync(client, manifest, progress);
                 }
-                _prepared = null;
                 _log.Info($"Update downloaded and verified: {zip}");
 
+                // Nur installieren, wenn keine weitere Instanz (andere Sitzung, anderer Rechner) den Ordner benutzt
+                if (RuntimeInUse() || App.TryClaimSoleUse() is not { } soleUse)
+                {
+                    _log.Info("Update not installed: a print application or another BL Print Companion is using this folder");
+                    _prepared = new PreparedUpdate(manifest, package, zip); // beim Schliessen erneut versuchen
+                    RenderUpdatePill();
+                    SetStatus(() => T("StatusReady"), StatusKind.Neutral);
+                    ShowMessage(MessageKind.Info, T("UpdateTitle"), T("UpdateInUse"));
+                    return;
+                }
+
+                _prepared = null;
                 SetStatus(() => T("UpdateInstalling"), StatusKind.Busy);
                 var appOnly = package.AppOnly;
-                await Task.Run(() =>
+                try
                 {
-                    var root = UpdateInstaller.Extract(zip, App.AppDir, appOnly);
-                    UpdateInstaller.Apply(root, App.AppDir, m => _log.Info(m));
-                });
+                    await Task.Run(() => UpdateInstaller.Install(zip, App.AppDir, appOnly, m => _log.Info(m)));
+                }
+                finally
+                {
+                    App.EndSoleUse(soleUse);
+                }
                 try { File.Delete(zip); } catch (IOException) { }
 
                 _log.Info($"Update to {FormatVersion(manifest.Version)} installed - restarting");
-                Process.Start(new ProcessStartInfo(System.IO.Path.Combine(App.AppDir, UpdateInstaller.ExeName))
+                var restart = new ProcessStartInfo(System.IO.Path.Combine(App.AppDir, UpdateInstaller.ExeName))
                 {
                     UseShellExecute = false,
                     WorkingDirectory = App.AppDir,
-                });
+                };
+                // Eine waehrend des Updates weitergereichte Datei nimmt die neue Version mit
+                if (_handedOver.Count > 0) restart.ArgumentList.Add(_handedOver.Dequeue());
+                // Sperre vor dem Neustart freigeben, sonst reicht der neue Prozess an diese Instanz weiter
+                App.ReleaseInstanceLock();
+                Process.Start(restart);
+                _closing = true;
                 Application.Current.Shutdown();
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or UpdateException
@@ -1456,6 +1545,8 @@ namespace JnlpLauncher
             else if (_checked == null && _runtimeReady && _statusKind == StatusKind.Warning)
                 SetStatus(() => T("StatusReady"), StatusKind.Neutral);
             (BtnLaunch.IsEnabled ? (UIElement)BtnLaunch : BtnChoose).Focus();
+            // Erst nach der Aktion der gerade geschlossenen Meldung (die selbst etwas oeffnen kann)
+            if (_handedOver.Count > 0) Dispatcher.BeginInvoke(ProcessHandedOverFiles);
         }
 
         private void CloseSheets_Click(object sender, RoutedEventArgs e) => CloseSheets();

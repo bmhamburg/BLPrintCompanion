@@ -44,6 +44,18 @@ namespace BLPrintCompanion.Core.Updates
             }
         }
 
+        /// <summary>
+        /// Entpackt das Paket und spielt es ein - als Ganzes unter der Update-Sperre, damit nie zwei
+        /// Prozesse gleichzeitig in <see cref="StagingDirName"/> entpacken oder Dateien austauschen.
+        /// </summary>
+        public static void Install(string zipPath, string appDir, bool appOnly = false, Action<string>? log = null)
+        {
+            using var updateLock = InstallationLock.TryEnterUpdate(appDir)
+                ?? throw new UpdateException("Another BL Print Companion is installing an update in this folder right now.");
+            var root = Extract(zipPath, appDir, appOnly);
+            Apply(root, appDir, log);
+        }
+
         /// <summary>Entpackt das Paket und gibt den Ordner zurueck, der BLPrintCompanion.exe enthaelt.</summary>
         /// <param name="appOnly">
         /// Programmpaket ohne Java-Laufzeit: engine_room\runtime darf fehlen und bleibt dann wie installiert
@@ -146,9 +158,18 @@ namespace BLPrintCompanion.Core.Updates
             TryDelete(Path.Combine(appDir, StagingDirName));
         }
 
-        /// <summary>Entfernt Reste eines Updates (*.old-update, Staging). Gesperrte Dateien bleiben bis zum naechsten Mal.</summary>
-        public static void CleanupLeftovers(string appDir)
+        /// <summary>
+        /// Entfernt Reste eines Updates (*.old-update, Staging). Gesperrte Dateien bleiben bis zum naechsten Mal.
+        /// Installiert ein anderer Prozess gerade ein Update, wird nichts angefasst (false): dessen
+        /// Staging-Ordner und halb ausgetauschte Dateien sind keine Reste.
+        /// </summary>
+        public static bool CleanupLeftovers(string appDir)
         {
+            if (!Directory.Exists(appDir)) return true;
+            using var updateLock = InstallationLock.TryEnterUpdate(appDir);
+            // Ohne Schreibrecht (ISO, Program Files) gibt es keine Sperre, aber auch kein laufendes Update
+            if (updateLock == null && File.Exists(Path.Combine(appDir, InstallationLock.UpdateLockName))) return false;
+
             foreach (var dir in new[] { appDir, Path.Combine(appDir, "engine_room") })
             {
                 if (!Directory.Exists(dir)) continue;
@@ -169,6 +190,7 @@ namespace BLPrintCompanion.Core.Updates
                 }
             }
             TryDelete(Path.Combine(appDir, StagingDirName));
+            return true;
         }
 
         /// <summary>Nur fuer Unit-Tests: simuliert Fehler waehrend des Einspielens.</summary>

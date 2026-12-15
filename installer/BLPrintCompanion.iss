@@ -133,6 +133,9 @@ Type: files; Name: "{app}\RUN THIS FIRST.cmd"
 ; Dateien, die erst durch In-App-Updates entstanden sind (Inno kennt nur die urspruenglich installierten)
 Type: filesandordirs; Name: "{app}\engine_room"
 Type: filesandordirs; Name: "{app}\.update-staging"
+; Sperrdateien (Einzelinstanz/Update); bleiben nur nach einem Absturz liegen
+Type: files; Name: "{app}\.update-lock"
+Type: files; Name: "{app}\.in-use"
 Type: files; Name: "{app}\*.old-update"
 ; Arbeitsdaten des Benutzers. Freigegebene Server (settings.local.json) und die Sprache bleiben erhalten,
 ; damit eine Neuinstallation ohne erneute Einrichtung funktioniert.
